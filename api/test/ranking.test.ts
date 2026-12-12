@@ -12,7 +12,12 @@ import {
 } from "../src/lib/feed";
 import { nextSrsDue } from "../src/lib/srs";
 
-const item = (id: string, topicTags: string[] = []): RankableItem => ({ id, topicTags });
+const item = (
+  id: string,
+  topicTags: string[] = [],
+  type?: string,
+  bookId?: string | null,
+): RankableItem => ({ id, topicTags, type, bookId });
 
 const state = (itemId: string, over: Partial<RankableState> = {}): [string, RankableState] => [
   itemId,
@@ -66,13 +71,11 @@ describe("rankFeed", () => {
     assert.ok(ranked.includes("seenOld"));
   });
 
-  it("keeps recently seen cards when refill mode is on", () => {
+  it("keeps recently seen cards when refill mode is on, with unseen first", () => {
     const items = [item("seenRecent"), item("fresh")];
     const states = stateMap(state("seenRecent", { seenAt: past(10) }), state("fresh"));
     const ranked = ids(rankFeed(items, states, "seed-6", true));
-    assert.equal(ranked.length, 2);
-    assert.ok(ranked.includes("seenRecent"));
-    assert.ok(ranked.includes("fresh"));
+    assert.deepEqual(ranked, ["fresh", "seenRecent"]);
   });
 
   it("prefers unseen items from topics saved/liked before", () => {
@@ -90,6 +93,32 @@ describe("rankFeed", () => {
     const one = rankFeed(items, states, "stable");
     const two = rankFeed(items, states, "stable");
     assert.deepEqual(ids(one), ids(two));
+  });
+
+  it("interleaves quotes, books, and audiobooks instead of clumping by type", () => {
+    const items = [
+      item("b1", [], "book_idea", "book-1"),
+      item("b2", [], "book_idea", "book-1"),
+      item("b3", [], "concept", "book-2"),
+      item("q1", [], "quote", "book-1"),
+      item("q2", [], "quote", "book-2"),
+      item("q3", [], "quote", "book-3"),
+      item("a1", [], "audio", "book-1"),
+      item("a2", [], "audio", "book-2"),
+      item("a3", [], "audio", "book-3"),
+    ];
+    const ranked = rankFeed(items, new Map(), "mix-seed-1");
+    const firstThreeTypes = new Set(ranked.slice(0, 3).map((i) => i.type === "concept" ? "book_idea" : i.type));
+    assert.equal(firstThreeTypes.size, 3);
+  });
+
+  it("varies order across different session seeds", () => {
+    const items = Array.from({ length: 18 }, (_, i) =>
+      item(`i${i}`, ["growth"], i % 3 === 0 ? "quote" : i % 3 === 1 ? "audio" : "book_idea", `b${i % 4}`),
+    );
+    const first = ids(rankFeed(items, new Map(), "seed-alpha"));
+    const second = ids(rankFeed(items, new Map(), "seed-beta"));
+    assert.notDeepEqual(first, second);
   });
 });
 

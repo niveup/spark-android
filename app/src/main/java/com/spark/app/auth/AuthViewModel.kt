@@ -53,7 +53,10 @@ class AuthViewModel(
                     if (e.code() == 401) "Wrong passcode." else "Server error (${e.code()})."
                 )
             } catch (_: IOException) {
-                _state.value = AuthUiState(AuthStatus.LOGGED_OUT, "No connection. Check Wi-Fi.")
+                _state.value = AuthUiState(
+                    AuthStatus.LOGGED_OUT,
+                    "No internet connection. Check Wi-Fi or mobile data."
+                )
             }
         }
     }

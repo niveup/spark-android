@@ -96,11 +96,16 @@ export function toItemState(itemId: string, s: DbState): ApiItemState {
 // --- Ranking v1 (contract §GET /feed, no ML) ---
 // 1. SRS-due first · 2. unseen from liked/saved topics · 3. ~20% exploration
 // 4. never seen-within-30d unless saved. Deterministic per seed (sessionId).
-// Rule 1 outranks rule 4: a due review must resurface even if recently seen,
-// otherwise SRS intervals (1-3-7 days) could never fire inside the 30-day block.
+// 5. Balanced mix across content buckets (books/concepts, quotes, audiobooks)
+//    so the feed never clumps all quotes or all chapters of one book together.
 
 // Minimal shapes so the ranker is unit-testable with plain objects (no DB rows).
-export type RankableItem = { id: string; topicTags: string[] };
+export type RankableItem = {
+  id: string;
+  topicTags: string[];
+  type?: string;
+  bookId?: string | null;
+};
 export type RankableState = {
   itemId: string;
   seenAt: Date | null;
@@ -129,11 +134,44 @@ export function mulberry32(seed: number): () => number {
   };
 }
 
+function shuffleWith<T>(arr: T[], rand: () => number): T[] {
+  const copy = [...arr];
+  for (let i = copy.length - 1; i > 0; i--) {
+    const j = Math.floor(rand() * (i + 1));
+    const t = copy[i]!;
+    copy[i] = copy[j]!;
+    copy[j] = t;
+  }
+  return copy;
+}
+
+/** Avoid two consecutive items from the same book when alternatives exist. */
+function spreadBooks<T extends RankableItem>(items: T[]): T[] {
+  if (items.length <= 2) return items;
+  const pool = [...items];
+  const out: T[] = [];
+  let lastBook: string | null = null;
+  while (pool.length > 0) {
+    let idx = pool.findIndex((it) => !it.bookId || it.bookId !== lastBook);
+    if (idx === -1) idx = 0;
+    const picked = pool.splice(idx, 1)[0]!;
+    out.push(picked);
+    lastBook = picked.bookId ?? null;
+  }
+  return out;
+}
+
+function bucketOf(type?: string): "quote" | "audio" | "book" {
+  if (type === "quote") return "quote";
+  if (type === "audio") return "audio";
+  return "book";
+}
+
 export function rankFeed<T extends RankableItem>(
   items: T[],
   statesById: Map<string, RankableState>,
   seed: string,
-  /** Refill mode (feed?excludeSeen=false): recently seen cards may come back. */
+  /** Refill mode (feed?excludeSeen=false): unseen first, then recently seen cards. */
   includeSeen = false,
 ): T[] {
   const now = Date.now();
@@ -148,6 +186,7 @@ export function rankFeed<T extends RankableItem>(
   const due: T[] = [];
   const preferred: T[] = [];
   const explore: T[] = [];
+  const recentPool: T[] = [];
   for (const item of items) {
     const st = statesById.get(item.id);
     if (st?.srsDueAt && st.srsDueAt.getTime() <= now) {
@@ -155,41 +194,79 @@ export function rankFeed<T extends RankableItem>(
       continue;
     }
     const seenRecently = !!st?.seenAt && st.seenAt.getTime() > thirtyDaysAgo;
-    // Rule 4 normally drops recently seen cards; refill mode keeps them so the
-    // app can still serve something once every card has been read.
-    if (seenRecently && !st?.saved && !includeSeen) continue;
+    if (seenRecently && !st?.saved) {
+      if (includeSeen) recentPool.push(item);
+      continue;
+    }
     if (st?.seenAt) {
-      explore.push(item); // seen long ago / saved refill
+      explore.push(item); // seen long ago / saved
       continue;
     }
     if (item.topicTags.some((t) => likedTopics.has(t))) preferred.push(item);
     else explore.push(item);
   }
-  // ~20% exploration interleaved deterministically (rule 3). Explore items
-  // are shuffled first: the DB returns publish order (oldest first), and
-  // without a shuffle the same oldest items would hold the top slots forever
-  // while freshly published items stay unreachable at the tail.
+
   const rand = mulberry32(hashSeed(seed));
-  for (let i = explore.length - 1; i > 0; i--) {
-    const j = Math.floor(rand() * (i + 1));
-    const t = explore[i];
-    explore[i] = explore[j];
-    explore[j] = t;
-  }
-  const ordered = [...due];
+  const mixGroup = (pool: T[]): T[] => {
+    const buckets: Record<"book" | "quote" | "audio", T[]> = {
+      book: [],
+      quote: [],
+      audio: [],
+    };
+    for (const item of pool) {
+      buckets[bucketOf(item.type)].push(item);
+    }
+    const orderBase: ("book" | "quote" | "audio")[] = ["book", "quote", "audio"];
+    const start = Math.floor(rand() * orderBase.length);
+    const rotatedKeys = [
+      orderBase[start]!,
+      orderBase[(start + 1) % 3]!,
+      orderBase[(start + 2) % 3]!,
+    ];
+    const queues = rotatedKeys
+      .map((k) => spreadBooks(buckets[k]))
+      .filter((q) => q.length > 0);
+
+    const mixed: T[] = [];
+    const indices = queues.map(() => 0);
+    let remaining = pool.length;
+    while (remaining > 0) {
+      for (let qi = 0; qi < queues.length; qi++) {
+        const q = queues[qi]!;
+        const idx = indices[qi]!;
+        if (idx < q.length) {
+          mixed.push(q[idx]!);
+          indices[qi] = idx + 1;
+          remaining--;
+        }
+      }
+    }
+    return mixed;
+  };
+
+  const shuffledDue = spreadBooks(shuffleWith(due, rand));
+  const shuffledPref = shuffleWith(preferred, rand);
+  const shuffledExpPool = shuffleWith(explore, rand);
+
+  // Interleave ~20% exploration into preferred items, then append remaining explore.
   const exp: T[] = [];
   const rest: T[] = [];
-  for (const item of explore) {
+  for (const item of shuffledExpPool) {
     (rand() < 0.2 ? exp : rest).push(item);
   }
-  const main = [...preferred, ...rest];
+  const main = [...shuffledPref, ...rest];
+  const combined: T[] = [];
   let ei = 0;
   for (let i = 0; i < main.length; i++) {
-    ordered.push(main[i]!);
-    if (ei < exp.length && i % 4 === 3) ordered.push(exp[ei++]!);
+    combined.push(main[i]!);
+    if (ei < exp.length && i % 4 === 3) combined.push(exp[ei++]!);
   }
-  while (ei < exp.length) ordered.push(exp[ei++]!);
-  return ordered;
+  while (ei < exp.length) combined.push(exp[ei++]!);
+
+  const unseenMixed = mixGroup(combined);
+  const recentMixed = recentPool.length > 0 ? mixGroup(shuffleWith(recentPool, rand)) : [];
+
+  return [...shuffledDue, ...unseenMixed, ...recentMixed];
 }
 
 export function encodeCursor(offset: number): string {

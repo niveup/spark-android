@@ -1,60 +1,62 @@
 package com.spark.app.feed
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.content.Intent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.GenericShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Favorite
-import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.Info
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -63,34 +65,36 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -105,39 +109,37 @@ import com.spark.app.data.Card
 import com.spark.app.data.CardType
 import com.spark.app.sync.InteractionSync
 import com.spark.app.sync.StateEvents
-import com.spark.app.ui.OfflineConnectivityButton
+import com.spark.app.ui.theme.AnimatedCheckGlyph
+import com.spark.app.ui.theme.CardAtmosphere
+import com.spark.app.ui.theme.CoverTier
+import com.spark.app.ui.theme.EqualizerBars
+import com.spark.app.ui.theme.MorphingPlayPauseGlyph
+import com.spark.app.ui.theme.OrnamentalDivider
+import com.spark.app.ui.theme.ProceduralBookCover
+import com.spark.app.ui.theme.SparkFont
+import com.spark.app.ui.theme.SparkMotion
+import com.spark.app.ui.theme.SparkPalette
+import com.spark.app.ui.theme.SparkShapes
+import com.spark.app.ui.theme.SparkStarGlyph
+import com.spark.app.ui.theme.SparkType
+import com.spark.app.ui.theme.atmosphere
+import com.spark.app.ui.theme.cardTypeIconRes
+import com.spark.app.ui.theme.editorialAtmosphere
+import com.spark.app.ui.theme.rememberSparkHaptics
+import com.spark.app.ui.theme.sparkPress
+import com.spark.app.ui.theme.tabular
+import com.spark.app.ui.theme.topicIconRes
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
-
-// Exact design palette tokens from Main.dc.html
-private val CanvasBackground = Color(0xFF0B0B0A)
-private val CardBackground = Color(0xFF1A1A18)
-private val BrutalistShadow = Color(0xFF3A3A36)
-private val GoldAccent = Color(0xFFF2B632)
-private val IvoryText = Color(0xFFF3F1EA)
-private val MutedText = Color(0xFFA3A29B)
-private val BodyTextColor = Color(0xFFD2D0C6)
-private val WaveformUnplayed = Color(0xFF6B6A64)
-private val SageFallbackCover = Color(0xFF5B9467)
-private val TrackLineColor = Color(0xFF2A2A27)
+import kotlin.math.cos
+import kotlin.math.roundToInt
+import kotlin.math.sin
 
 /**
- * Bookmark ribbon shape from Main.dc.html:
- * SVG path: M0 0h34v56l-17-12L0 56z
- */
-private val RibbonShape = GenericShape { size, _ ->
-    moveTo(0f, 0f)
-    lineTo(size.width, 0f)
-    lineTo(size.width, size.height)
-    val notchDepth = 12f * (size.height / 56f)
-    lineTo(size.width / 2f, size.height - notchDepth)
-    lineTo(0f, size.height)
-    close()
-}
-
-/**
- * 51-bar waveform coordinates extracted exactly from Main.dc.html:
- * viewBox: 0 0 308 44
- * Each element is Triple(x, y1, y2).
+ * 51-bar waveform coordinates extracted from Main.dc.html:
+ * viewBox: 0 0 308 44, each element is Triple(x, y1, y2).
  */
 private val WAVEFORM_BARS = listOf(
     Triple(3f, 17f, 27f),
@@ -194,52 +196,62 @@ private val WAVEFORM_BARS = listOf(
 )
 
 /**
- * Top Segmented Progress Bar:
- * Height 4dp, track #2A2A27, stroke #F3F1EA with dashes (15.05dp dash, 3dp gap).
+ * Segmented progress bar across the top of the Reels deck.
+ * Active segment uses [SparkPalette.Amber], completed segments use [SparkPalette.OnPage] (0.78 alpha),
+ * and remaining segments use [SparkPalette.Raise3].
  */
 @Composable
 fun TopSegmentedProgressBar(
-    currentPage: Int,
-    totalPages: Int,
+    total: Int,
+    filled: Int,
     modifier: Modifier = Modifier
 ) {
-    val progressFraction = remember(currentPage, totalPages) {
-        if (totalPages <= 0) 0f
-        else ((currentPage + 1).toFloat() / totalPages.toFloat()).coerceIn(0f, 1f)
+    if (total <= 0) return
+
+    val segmentCount = total.coerceIn(1, 24)
+    val filledCount = remember(filled, total, segmentCount) {
+        if (total <= 24) {
+            filled.coerceIn(1, segmentCount)
+        } else {
+            kotlin.math.round((filled.toFloat() / total.toFloat()) * segmentCount)
+                .toInt()
+                .coerceIn(1, segmentCount)
+        }
     }
+    val activeIndex = (filledCount - 1).coerceIn(0, segmentCount - 1)
+    val completedColor = SparkPalette.OnPage.copy(alpha = 0.78f)
 
     Canvas(
         modifier = modifier
             .fillMaxWidth()
             .height(4.dp)
+            .semantics {
+                contentDescription = "Card $filled of $total"
+            }
     ) {
-        val strokeWidthPx = 4.dp.toPx()
-        val dashOnPx = 15.05.dp.toPx()
-        val dashOffPx = 3.dp.toPx()
-        val pathEffect = PathEffect.dashPathEffect(floatArrayOf(dashOnPx, dashOffPx), 0f)
+        val gapPx = 3.dp.toPx()
+        val totalGapPx = gapPx * (segmentCount - 1)
+        val segmentWidth = ((size.width - totalGapPx) / segmentCount).coerceAtLeast(2f)
+        val radius = CornerRadius(size.height / 2f, size.height / 2f)
 
-        // Background track: #2A2A27
-        drawLine(
-            color = TrackLineColor,
-            start = Offset(0f, size.height / 2f),
-            end = Offset(size.width, size.height / 2f),
-            strokeWidth = strokeWidthPx,
-            pathEffect = pathEffect
-        )
-
-        // Progress line: #F3F1EA
-        if (progressFraction > 0f) {
-            drawLine(
-                color = IvoryText,
-                start = Offset(0f, size.height / 2f),
-                end = Offset(size.width * progressFraction, size.height / 2f),
-                strokeWidth = strokeWidthPx,
-                pathEffect = pathEffect
+        for (index in 0 until segmentCount) {
+            val left = index * (segmentWidth + gapPx)
+            val color = when {
+                index == activeIndex -> SparkPalette.Amber
+                index < activeIndex -> completedColor
+                else -> SparkPalette.Raise3
+            }
+            drawRoundRect(
+                color = color,
+                topLeft = Offset(left, 0f),
+                size = Size(segmentWidth, size.height),
+                cornerRadius = radius
             )
         }
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun CardView(
     card: Card,
@@ -253,130 +265,643 @@ fun CardView(
     onFinish: () -> Unit,
     offline: Boolean = false,
     onRetryOffline: (() -> Unit)? = null,
-    /** Short notice shown while a saved card is opened in this deck. */
     openingLabel: String? = null,
+    onZenModeChange: (Boolean) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
-    var showWhy by remember { mutableStateOf(false) }
-    val haptics = LocalHapticFeedback.current
+    var showWhy by remember(card.id) { mutableStateOf(false) }
+    var showFullNote by remember(card.id) { mutableStateOf(false) }
+    var showSharePreview by remember(card.id) { mutableStateOf(false) }
+    var hasMoreText by remember(card.id) { mutableStateOf(false) }
+    var ttsStartedHere by remember(card.id) { mutableStateOf(false) }
+    var ttsLoadingHint by remember(card.id) { mutableStateOf(false) }
+
+    val haptics = rememberSparkHaptics()
     val coroutineScope = rememberCoroutineScope()
     val context = LocalContext.current
 
     val saved = state.saved.contains(card.id)
     val liked = state.liked.contains(card.id)
+    val disliked = state.disliked.contains(card.id)
+    val isTtsSpeaking by tts.isSpeaking.collectAsStateWithLifecycle()
 
-    // Center double-tap burst state
-    val doubleTapBurst = remember { Animatable(0f) }
-
-    // Parse book title and author
-    val (bookTitle, bookAuthor) = remember(card) {
-        if (!card.bookLine.isNullOrBlank()) {
-            val line = card.bookLine
-            val parts = when {
-                line.contains(" — ") -> line.split(" — ", limit = 2)
-                line.contains(" - ") -> line.split(" - ", limit = 2)
-                line.contains(" by ") -> line.split(" by ", limit = 2)
-                else -> listOf(line, card.source.ifBlank { "Author" })
-            }
-            Pair(parts[0].trim(), parts.getOrNull(1)?.trim() ?: card.source.ifBlank { "Author" })
-        } else {
-            Pair(card.source.ifBlank { card.topic }, "SPARK")
+    LaunchedEffect(isTtsSpeaking) {
+        if (!isTtsSpeaking) ttsStartedHere = false
+    }
+    LaunchedEffect(ttsLoadingHint) {
+        if (ttsLoadingHint) {
+            delay(1_800)
+            ttsLoadingHint = false
         }
     }
 
-    // Card Index number for top-right bookmark ribbon tag (e.g., "11")
-    val ribbonNumber = remember(counter) {
-        counter.substringBefore("/").trim()
+    val doubleTapBurst = remember { Animatable(0f) }
+    var tapBurstOffset by remember { mutableStateOf(Offset.Zero) }
+
+    val atmosphere = remember(card.type) { card.type.atmosphere() }
+    val parsedBookTitle = remember(card.bookLine, card.source, card.topic) {
+        card.bookLine?.let(::parseBookTitle)?.takeIf { it.isNotBlank() }
+            ?: card.source.ifBlank { card.topic }
+    }
+    val parsedBookAuthor = remember(card.bookLine) {
+        card.bookLine?.let(::parseBookAuthor).orEmpty()
+    }
+    val plainBody = remember(card.body) { cleanCardMarkdown(card.body) }
+    val richBody = remember(card.body, atmosphere.accent) {
+        formatCardAnnotatedString(card.body, atmosphere.accent)
+    }
+    val isAudioCard = card.type == CardType.AUDIO || !card.audioUrl.isNullOrBlank()
+    val ttsScript = remember(card.id, card.type, card.title, plainBody, card.actionLine, parsedBookTitle) {
+        if (card.type == CardType.QUOTE) {
+            val quoteText = plainBody.trim('"', '\u201C', '\u201D')
+            val attribution = parsedBookAuthor.ifBlank { parsedBookTitle }
+            if (attribution.isNotBlank()) "$quoteText. By $attribution." else quoteText
+        } else {
+            buildString {
+                append(card.title)
+                if (plainBody.isNotBlank()) {
+                    append(". ")
+                    append(plainBody)
+                }
+                if (card.actionLine.isNotBlank()) {
+                    append(". Try this today: ")
+                    append(card.actionLine)
+                }
+            }
+        }
     }
 
-    val isAudioCard = card.type == CardType.AUDIO || !card.audioUrl.isNullOrBlank()
-
-    // Outer card container with brutalist shadow, inner dashed border, and ribbon tag
     Box(
         modifier = modifier
             .fillMaxSize()
-            .padding(start = 16.dp, end = 22.dp, top = 8.dp, bottom = 86.dp)
+            .padding(horizontal = 14.dp, vertical = 6.dp)
             .pointerInput(card.id) {
                 detectTapGestures(
-                    onDoubleTap = {
-                        val wasLiked = state.liked.contains(card.id)
-                        state.toggleLike(card.id)
-                        sync.record(StateEvents.rating(card.id, if (wasLiked) null else true))
-                        haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                    onDoubleTap = { offset ->
+                        tapBurstOffset = offset
+                        // Double-tap likes without accidentally un-liking an already liked card.
+                        if (!state.liked.contains(card.id)) {
+                            state.toggleLike(card.id)
+                            sync.record(StateEvents.rating(card.id, true))
+                        }
+                        haptics.confirm()
                         coroutineScope.launch {
                             doubleTapBurst.snapTo(0f)
                             doubleTapBurst.animateTo(
-                                1f,
-                                animationSpec = tween(500, easing = FastOutSlowInEasing)
+                                targetValue = 1f,
+                                animationSpec = tween(520, easing = FastOutSlowInEasing)
                             )
+                        }
+                    },
+                    onLongPress = {
+                        haptics.tick()
+                        onZenModeChange(true)
+                    },
+                    onPress = {
+                        try {
+                            tryAwaitRelease()
+                        } finally {
+                            onZenModeChange(false)
                         }
                     }
                 )
             }
     ) {
-        // Brutalist shadow + card surface
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .drawBehind {
-                    val cornerPx = 28.dp.toPx()
-                    val shadowOffset = 6.dp.toPx()
-                    // Brutalist solid shadow: 6px 6px 0 #3A3A36
-                    drawRoundRect(
-                        color = BrutalistShadow,
-                        topLeft = Offset(shadowOffset, shadowOffset),
-                        size = size,
-                        cornerRadius = CornerRadius(cornerPx, cornerPx)
-                    )
-                }
-                .clip(RoundedCornerShape(28.dp))
-                .background(CardBackground)
-                .drawWithContent {
-                    drawContent()
-                    // Inner dashed border: inset 8px, border 1.5px dashed rgba(243,241,234,0.2), radius 21px
-                    val insetPx = 8.dp.toPx()
-                    val cornerPx = 21.dp.toPx()
-                    val strokePx = 1.5.dp.toPx()
-                    val dashEffect = PathEffect.dashPathEffect(floatArrayOf(10.dp.toPx(), 6.dp.toPx()), 0f)
-                    drawRoundRect(
-                        color = IvoryText.copy(alpha = 0.20f),
-                        topLeft = Offset(insetPx, insetPx),
-                        size = Size(size.width - insetPx * 2, size.height - insetPx * 2),
-                        cornerRadius = CornerRadius(cornerPx, cornerPx),
-                        style = Stroke(width = strokePx, pathEffect = dashEffect)
-                    )
-                }
+                .clip(SparkShapes.heroCard)
+                .editorialAtmosphere(
+                    atmosphere = atmosphere,
+                    cornerRadius = 24.dp,
+                    showHalos = true,
+                    showGrain = true
+                )
         ) {
-            // Main card interior content
             Column(
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(start = 22.dp, end = 22.dp, top = 26.dp, bottom = 18.dp),
+                    .padding(horizontal = 20.dp, vertical = 16.dp),
                 verticalArrangement = Arrangement.SpaceBetween
             ) {
+                // Top Header + Optional Mandatory Provenance Tag
+                CardTopHeader(
+                    card = card,
+                    atmosphere = atmosphere,
+                    bookTitle = parsedBookTitle,
+                    bookAuthor = parsedBookAuthor,
+                    onProvenanceClick = {
+                        haptics.tick()
+                        showWhy = true
+                    }
+                )
+
+                // Center Editorial Stage (distinct per card type)
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f)
+                        .padding(vertical = 10.dp),
+                    verticalArrangement = Arrangement.Center
+                ) {
+                    when (card.type) {
+                        CardType.QUOTE -> {
+                            QuoteCenterStage(
+                                card = card,
+                                cleanQuote = plainBody.trim('"', '\u201C', '\u201D'),
+                                authorLine = parsedBookAuthor.ifBlank { parsedBookTitle },
+                                atmosphere = atmosphere,
+                                saved = saved,
+                                onToggleSave = {
+                                    haptics.tick()
+                                    state.toggleSave(card.id)
+                                    sync.record(StateEvents.saved(card.id, !saved))
+                                },
+                                onOpenShare = {
+                                    haptics.tick()
+                                    showSharePreview = true
+                                },
+                                onOverflowDetected = { hasMoreText = true }
+                            )
+                        }
+
+                        CardType.QUIZ -> {
+                            QuizCenterStage(
+                                card = card,
+                                plainQuestion = plainBody,
+                                atmosphere = atmosphere,
+                                onAnswered = { correct ->
+                                    sync.record(StateEvents.quiz(card.id, correct))
+                                },
+                                onShowFullQuestion = {
+                                    haptics.tick()
+                                    showFullNote = true
+                                }
+                            )
+                        }
+
+                        CardType.CHALLENGE -> {
+                            ChallengeCenterStage(
+                                card = card,
+                                richBody = richBody,
+                                atmosphere = atmosphere,
+                                onOverflowDetected = { hasMoreText = true }
+                            )
+                        }
+
+                        CardType.CONCEPT -> {
+                            ConceptCenterStage(
+                                card = card,
+                                richBody = richBody,
+                                atmosphere = atmosphere,
+                                onOverflowDetected = { hasMoreText = true }
+                            )
+                        }
+
+                        CardType.AUDIO -> {
+                            AudioCenterStage(
+                                card = card,
+                                richBody = richBody,
+                                atmosphere = atmosphere,
+                                player = player,
+                                onOpenAudioPlayer = onOpenAudioPlayer,
+                                onOverflowDetected = { hasMoreText = true }
+                            )
+                        }
+
+                        CardType.BOOK_IDEA, CardType.SUMMARY -> {
+                            BookIdeaCenterStage(
+                                card = card,
+                                richBody = richBody,
+                                atmosphere = atmosphere,
+                                onOverflowDetected = { hasMoreText = true }
+                            )
+                        }
+                    }
+
+                    if (hasMoreText && card.type != CardType.QUIZ) {
+                        Spacer(Modifier.height(6.dp))
+                        Box(
+                            modifier = Modifier
+                                .heightIn(min = 36.dp)
+                                .clip(SparkShapes.notchedTag)
+                                .sparkPress(
+                                    onClick = {
+                                        haptics.tick()
+                                        showFullNote = true
+                                    },
+                                    shape = SparkShapes.notchedTag,
+                                    role = Role.Button,
+                                    contentDescription = "Read full note"
+                                )
+                                .padding(horizontal = 4.dp, vertical = 6.dp),
+                            contentAlignment = Alignment.CenterStart
+                        ) {
+                            Text(
+                                text = "Read full note →",
+                                style = SparkType.meta,
+                                fontWeight = FontWeight.SemiBold,
+                                color = SparkPalette.Amber
+                            )
+                        }
+                    }
+                }
+
+                // Bottom Region: Audio Transport (for Audio cards) + Optional Finish Cue + Thumb Action Bar
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    if (isAudioCard) {
+                        AudioPlayerSection(
+                            card = card,
+                            player = player,
+                            atmosphere = atmosphere
+                        )
+                        Spacer(Modifier.height(8.dp))
+                    }
+
+                    if (showFinish) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(bottom = 8.dp),
+                            horizontalArrangement = Arrangement.Center
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .defaultMinSize(minHeight = 40.dp)
+                                    .clip(SparkShapes.pill)
+                                    .background(SparkPalette.Amber.copy(alpha = 0.14f))
+                                    .border(1.dp, SparkPalette.Amber.copy(alpha = 0.35f), SparkShapes.pill)
+                                    .sparkPress(
+                                        onClick = {
+                                            haptics.confirm()
+                                            onFinish()
+                                        },
+                                        shape = SparkShapes.pill,
+                                        role = Role.Button,
+                                        contentDescription = "Finish this session"
+                                    )
+                                    .padding(horizontal = 16.dp, vertical = 8.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = "End of deck · Finish session →",
+                                    style = SparkType.compactMeta,
+                                    color = SparkPalette.Amber
+                                )
+                            }
+                        }
+                    }
+
+                    AnimatedVisibility(
+                        visible = ttsLoadingHint,
+                        enter = fadeIn(tween(140)),
+                        exit = fadeOut(tween(160))
+                    ) {
+                        Text(
+                            text = "Voice loading…",
+                            style = SparkType.compactMeta,
+                            color = SparkPalette.Muted,
+                            modifier = Modifier.padding(bottom = 4.dp)
+                        )
+                    }
+
+                    ThumbActionBar(
+                        saved = saved,
+                        liked = liked,
+                        disliked = disliked,
+                        isTtsActive = ttsStartedHere && isTtsSpeaking,
+                        onSave = {
+                            if (!saved) haptics.confirm() else haptics.tick()
+                            state.toggleSave(card.id)
+                            sync.record(StateEvents.saved(card.id, !saved))
+                        },
+                        onLike = {
+                            if (!liked) haptics.confirm() else haptics.tick()
+                            state.toggleLike(card.id)
+                            sync.record(StateEvents.rating(card.id, if (liked) null else true))
+                        },
+                        onDislike = {
+                            if (!disliked) haptics.reject() else haptics.tick()
+                            state.toggleDislike(card.id)
+                            sync.record(StateEvents.rating(card.id, if (disliked) null else false))
+                        },
+                        onListenTts = {
+                            haptics.tick()
+                            val started = tts.toggle(ttsScript)
+                            ttsStartedHere = started
+                            if (!started && !tts.isReady) {
+                                ttsLoadingHint = true
+                            }
+                        },
+                        onInfo = {
+                            haptics.tick()
+                            showWhy = true
+                        }
+                    )
+                }
+            }
+        }
+
+        // Localized Double-Tap Spark / Heart Bloom at exact tap Offset
+        if (doubleTapBurst.value > 0f && doubleTapBurst.value < 1f) {
+            DoubleTapSparkBloom(
+                origin = tapBurstOffset,
+                progress = doubleTapBurst.value
+            )
+        }
+    }
+
+    if (showFullNote) {
+        val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        ModalBottomSheet(
+            onDismissRequest = {
+                tts.stop()
+                showFullNote = false
+            },
+            sheetState = sheetState,
+            shape = SparkShapes.sheetTop,
+            containerColor = SparkPalette.Raise2,
+            contentColor = SparkPalette.OnPage
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 22.dp, end = 22.dp, bottom = 28.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = if (parsedBookAuthor.isNotBlank()) {
+                            "$parsedBookTitle · $parsedBookAuthor".uppercase()
+                        } else {
+                            parsedBookTitle.uppercase()
+                        },
+                        style = SparkType.kicker,
+                        color = SparkPalette.Amber,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Spacer(Modifier.width(12.dp))
+                    Box(
+                        modifier = Modifier
+                            .defaultMinSize(minHeight = 40.dp)
+                            .clip(SparkShapes.pill)
+                            .background(SparkPalette.Raise3)
+                            .border(1.dp, SparkPalette.Line, SparkShapes.pill)
+                            .sparkPress(
+                                onClick = {
+                                    haptics.tick()
+                                    val started = tts.toggle(ttsScript)
+                                    ttsStartedHere = started
+                                },
+                                shape = SparkShapes.pill,
+                                role = Role.Button,
+                                contentDescription = "Listen to full note"
+                            )
+                            .padding(horizontal = 14.dp, vertical = 8.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            EqualizerBars(
+                                isPlaying = ttsStartedHere && isTtsSpeaking,
+                                color = SparkPalette.Amber,
+                                modifier = Modifier.size(width = 14.dp, height = 12.dp)
+                            )
+                            Spacer(Modifier.width(6.dp))
+                            Text(
+                                text = if (ttsStartedHere && isTtsSpeaking) "Stop" else "Listen",
+                                style = SparkType.compactMeta,
+                                color = SparkPalette.OnPage
+                            )
+                        }
+                    }
+                }
+
+                Spacer(Modifier.height(10.dp))
+
+                Text(
+                    text = card.title,
+                    style = SparkType.cardTitle,
+                    fontSize = 22.sp,
+                    lineHeight = 28.sp,
+                    color = SparkPalette.OnPage
+                )
+
+                Spacer(Modifier.height(14.dp))
+
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
                         .weight(1f, fill = false)
+                        .verticalScroll(rememberScrollState())
                 ) {
-                    // Top-Left Header: Tilted book thumbnail + Book Title & Author
+                    Text(
+                        text = richBody,
+                        style = SparkType.body,
+                        color = SparkPalette.OnPageDim
+                    )
+                    if (card.actionLine.isNotBlank()) {
+                        Spacer(Modifier.height(14.dp))
+                        Surface(
+                            shape = SparkShapes.slab,
+                            color = SparkPalette.Raise3,
+                            border = BorderStroke(1.dp, SparkPalette.Line)
+                        ) {
+                            Column(modifier = Modifier.padding(14.dp)) {
+                                Text(
+                                    text = "TRY THIS TODAY",
+                                    style = SparkType.kicker,
+                                    color = SparkPalette.Amber
+                                )
+                                Spacer(Modifier.height(4.dp))
+                                Text(
+                                    text = card.actionLine,
+                                    style = SparkType.body,
+                                    color = SparkPalette.OnPage
+                                )
+                            }
+                        }
+                    }
+                }
+
+                Spacer(Modifier.height(18.dp))
+
+                Button(
+                    onClick = {
+                        tts.stop()
+                        coroutineScope.launch {
+                            sheetState.hide()
+                            showFullNote = false
+                        }
+                    },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp),
+                    shape = SparkShapes.pill,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = SparkPalette.Raise3,
+                        contentColor = SparkPalette.OnPage
+                    )
+                ) {
+                    Text("Close", style = SparkType.meta, fontWeight = FontWeight.SemiBold)
+                }
+            }
+        }
+    }
+
+    if (showSharePreview) {
+        val shareSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        val cleanQuote = plainBody.trim('"', '\u201C', '\u201D')
+        val attribution = parsedBookAuthor.ifBlank { parsedBookTitle }
+        val sharePayload = remember(cleanQuote, attribution) {
+            if (attribution.isNotBlank()) "“$cleanQuote”\n— $attribution" else "“$cleanQuote”"
+        }
+        ModalBottomSheet(
+            onDismissRequest = { showSharePreview = false },
+            sheetState = shareSheetState,
+            shape = SparkShapes.sheetTop,
+            containerColor = SparkPalette.Raise2,
+            contentColor = SparkPalette.OnPage
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 22.dp, end = 22.dp, bottom = 28.dp)
+            ) {
+                Text(
+                    text = "SHARE QUOTE CARD",
+                    style = SparkType.kicker,
+                    color = SparkPalette.Amber
+                )
+                Spacer(Modifier.height(12.dp))
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(SparkShapes.card)
+                        .editorialAtmosphere(
+                            atmosphere = CardType.QUOTE.atmosphere(),
+                            cornerRadius = 20.dp,
+                            showHalos = true,
+                            showGrain = true
+                        )
+                        .padding(20.dp)
+                ) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text(
+                            text = "“$cleanQuote”",
+                            fontFamily = SparkFont.Display,
+                            fontStyle = FontStyle.Italic,
+                            fontSize = 18.sp,
+                            lineHeight = 26.sp,
+                            color = SparkPalette.OnPage,
+                            textAlign = TextAlign.Center
+                        )
+                        if (attribution.isNotBlank()) {
+                            Spacer(Modifier.height(12.dp))
+                            OrnamentalDivider(starColor = SparkPalette.Amber.copy(alpha = 0.65f))
+                            Spacer(Modifier.height(8.dp))
+                            Text(
+                                text = attribution,
+                                style = SparkType.meta,
+                                color = SparkPalette.Sand,
+                                textAlign = TextAlign.Center
+                            )
+                        }
+                    }
+                }
+                Spacer(Modifier.height(16.dp))
+                Button(
+                    onClick = {
+                        haptics.confirm()
+                        val sendIntent = Intent(Intent.ACTION_SEND).apply {
+                            type = "text/plain"
+                            putExtra(Intent.EXTRA_TEXT, sharePayload)
+                        }
+                        context.startActivity(Intent.createChooser(sendIntent, "Share quote"))
+                        coroutineScope.launch {
+                            shareSheetState.hide()
+                            showSharePreview = false
+                        }
+                    },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp),
+                    shape = SparkShapes.pill,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = SparkPalette.Amber,
+                        contentColor = SparkPalette.OnAmber
+                    )
+                ) {
+                    Text("Share via…", style = SparkType.meta, fontWeight = FontWeight.Bold)
+                }
+            }
+        }
+    }
+
+    if (showWhy) {
+        val whySheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        ModalBottomSheet(
+            onDismissRequest = { showWhy = false },
+            sheetState = whySheetState,
+            shape = SparkShapes.sheetTop,
+            containerColor = SparkPalette.Raise2,
+            contentColor = SparkPalette.OnPage
+        ) {
+            WhyThisCardSheetContent(
+                card = card,
+                counter = counter,
+                bookTitle = parsedBookTitle,
+                bookAuthor = parsedBookAuthor,
+                onClose = {
+                    coroutineScope.launch {
+                        whySheetState.hide()
+                        showWhy = false
+                    }
+                }
+            )
+        }
+    }
+}
+
+@Composable
+private fun CardTopHeader(
+    card: Card,
+    atmosphere: CardAtmosphere,
+    bookTitle: String,
+    bookAuthor: String,
+    onProvenanceClick: () -> Unit
+) {
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            when (card.type) {
+                CardType.BOOK_IDEA, CardType.SUMMARY, CardType.AUDIO -> {
                     Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(end = 40.dp), // clearance for top-right ribbon
+                        modifier = Modifier.weight(1f),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        // Tilted mini book cover: 28px × 40px, -5deg, rounded 3px
                         Box(
                             modifier = Modifier
-                                .size(width = 28.dp, height = 40.dp)
-                                .graphicsLayer { rotationZ = -5f }
-                                .clip(RoundedCornerShape(3.dp)),
-                            contentAlignment = Alignment.Center
+                                .size(width = 36.dp, height = 48.dp)
+                                .clip(RoundedCornerShape(6.dp))
                         ) {
+                            ProceduralBookCover(
+                                title = bookTitle,
+                                author = bookAuthor,
+                                seedKey = card.bookLine ?: card.id,
+                                tier = CoverTier.MICRO,
+                                modifier = Modifier.fillMaxSize()
+                            )
                             if (!card.coverUrl.isNullOrBlank()) {
                                 AsyncImage(
-                                    model = ImageRequest.Builder(context)
+                                    model = ImageRequest.Builder(LocalContext.current)
                                         .data(card.coverUrl)
                                         .crossfade(true)
                                         .build(),
@@ -384,23 +909,6 @@ fun CardView(
                                     contentScale = ContentScale.Crop,
                                     modifier = Modifier.fillMaxSize()
                                 )
-                            } else {
-                                // Sage green fallback cover with 3 horizontal lines (from Main.dc.html)
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxSize()
-                                        .background(SageFallbackCover),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Canvas(modifier = Modifier.size(18.dp, 22.dp)) {
-                                        val sx = size.width / 18f
-                                        val sy = size.height / 22f
-                                        val strk = 1.6f * density
-                                        drawLine(IvoryText, Offset(3f * sx, 6f * sy), Offset(15f * sx, 6f * sy), strk, StrokeCap.Round)
-                                        drawLine(IvoryText, Offset(3f * sx, 10f * sy), Offset(15f * sx, 10f * sy), strk, StrokeCap.Round)
-                                        drawLine(IvoryText, Offset(5f * sx, 16f * sy), Offset(13f * sx, 16f * sy), strk, StrokeCap.Round)
-                                    }
-                                }
                             }
                         }
 
@@ -409,525 +917,1556 @@ fun CardView(
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
                                 text = bookTitle,
-                                fontFamily = FontFamily.Serif,
-                                fontStyle = FontStyle.Italic,
-                                fontWeight = FontWeight.Medium,
-                                fontSize = 17.sp,
-                                color = IvoryText,
+                                style = SparkType.meta,
+                                fontWeight = FontWeight.SemiBold,
+                                color = SparkPalette.OnPage,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
-                            Spacer(Modifier.height(2.dp))
-                            Text(
-                                text = bookAuthor,
-                                fontSize = 13.sp,
-                                color = MutedText,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-
-                        if (offline && onRetryOffline != null) {
-                            OfflineConnectivityButton(
-                                onRetry = onRetryOffline,
-                                modifier = Modifier.size(36.dp),
-                                description = "Offline. Tap to retry."
-                            )
+                            if (bookAuthor.isNotBlank()) {
+                                Text(
+                                    text = bookAuthor,
+                                    style = SparkType.compactMeta,
+                                    color = SparkPalette.Muted,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            } else {
+                                Text(
+                                    text = card.topic,
+                                    style = SparkType.compactMeta,
+                                    color = SparkPalette.Muted,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
                         }
                     }
 
-                    // Sub-header Metadata: "APPENDIX · 46 SEC" / "CHAPTER 1 · 46 SEC"
-                    val subHeaderMeta = remember(card) {
-                        val chapterPart = when {
-                            card.type == CardType.AUDIO -> "CHAPTER"
-                            card.type == CardType.SUMMARY -> "SUMMARY"
-                            card.type == CardType.QUOTE -> "QUOTE"
-                            else -> card.topic.uppercase()
-                        }
-                        val durPart = card.durationLabel?.uppercase() ?: "46 SEC"
-                        "$chapterPart · $durPart"
-                    }
+                    Spacer(Modifier.width(8.dp))
 
-                    Spacer(Modifier.height(20.dp))
-                    Text(
-                        text = subHeaderMeta,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        letterSpacing = 1.5.sp,
-                        color = MutedText
+                    NotchedTypeBadge(
+                        label = if (card.type == CardType.AUDIO && !card.durationLabel.isNullOrBlank()) {
+                            card.durationLabel
+                        } else {
+                            card.type.badgeLabel()
+                        },
+                        iconRes = cardTypeIconRes(card.type),
+                        atmosphere = atmosphere
                     )
-
-                    // Headline (Card Title): 34-36sp serif semi-bold #F3F1EA
-                    Spacer(Modifier.height(8.dp))
-                    Text(
-                        text = card.title,
-                        fontFamily = FontFamily.Serif,
-                        fontWeight = FontWeight.SemiBold,
-                        fontSize = 32.sp,
-                        lineHeight = 36.sp,
-                        letterSpacing = (-0.5).sp,
-                        color = IvoryText,
-                        maxLines = 3,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.semantics { heading() }
-                    )
-
-                    // Playful golden underline flourish under title
-                    Canvas(
-                        modifier = Modifier
-                            .width(100.dp)
-                            .height(6.dp)
-                            .padding(top = 2.dp)
-                    ) {
-                        val path = Path().apply {
-                            val w = size.width
-                            val h = size.height
-                            moveTo(0f, h * 0.6f)
-                            cubicTo(w * 0.15f, 0f, w * 0.35f, h, w * 0.55f, h * 0.4f)
-                            cubicTo(w * 0.75f, 0f, w * 0.9f, h * 0.8f, w, h * 0.5f)
-                        }
-                        drawPath(
-                            path = path,
-                            color = GoldAccent,
-                            style = Stroke(width = 2.dp.toPx(), cap = StrokeCap.Round)
-                        )
-                    }
-
-                    // Body Text with Drop Cap
-                    Spacer(Modifier.height(16.dp))
-                    val scrollState = rememberScrollState()
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .weight(1f, fill = false)
-                            .verticalScroll(scrollState)
-                    ) {
-                        when (card.type) {
-                            CardType.QUOTE -> QuoteBodyEditorial(card)
-                            CardType.QUIZ -> QuizBodyEditorial(card, onAnswered = { correct ->
-                                sync.record(StateEvents.quiz(card.id, correct))
-                            })
-                            else -> StandardBodyEditorial(card)
-                        }
-                    }
-
-                    if (showFinish) {
-                        Spacer(modifier = Modifier.height(14.dp))
-                        Button(
-                            onClick = onFinish,
-                            modifier = Modifier.fillMaxWidth(),
-                            shape = RoundedCornerShape(100.dp),
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = GoldAccent,
-                                contentColor = CardBackground
-                            )
-                        ) {
-                            Text("Finish session", fontWeight = FontWeight.SemiBold)
-                        }
-                    }
                 }
 
-                // Bottom Player Controls or Non-Audio Action Row
-                if (isAudioCard) {
-                    AudioPlayerSection(
-                        card = card,
-                        player = player,
-                        saved = saved,
-                        liked = liked,
-                        onToggleSave = {
-                            state.toggleSave(card.id)
-                            sync.record(StateEvents.saved(card.id, !saved))
-                        },
-                        onToggleLike = {
-                            state.toggleLike(card.id)
-                            sync.record(StateEvents.rating(card.id, if (liked) null else true))
-                        }
-                    )
-                } else {
-                    // Non-Audio Cards: Audio section removed entirely per user instruction
+                CardType.CONCEPT -> {
                     Row(
                         modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(top = 12.dp, start = 4.dp, end = 4.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
+                            .clip(SparkShapes.notchedTag)
+                            .background(atmosphere.pillBg)
+                            .padding(horizontal = 10.dp, vertical = 6.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        SaveBookmarkButton(saved = saved, onClick = {
-                            state.toggleSave(card.id)
-                            sync.record(StateEvents.saved(card.id, !saved))
-                        })
-
-                        if (card.actionLine.isNotBlank()) {
-                            Text(
-                                text = card.actionLine,
-                                fontSize = 12.sp,
-                                color = MutedText,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .padding(horizontal = 8.dp)
-                            )
-                        }
-
-                        LikeHeartButton(liked = liked, onClick = {
-                            state.toggleLike(card.id)
-                            sync.record(StateEvents.rating(card.id, if (liked) null else true))
-                        })
+                        Icon(
+                            painter = painterResource(topicIconRes(card.topic)),
+                            contentDescription = null,
+                            tint = atmosphere.accent,
+                            modifier = Modifier.size(14.dp)
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            text = "CONCEPT · ${card.topic.uppercase()}",
+                            style = SparkType.kicker,
+                            color = atmosphere.pillText,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     }
+                    Spacer(Modifier.width(8.dp))
+                }
+
+                CardType.CHALLENGE -> {
+                    NotchedTypeBadge(
+                        label = "DAILY CHALLENGE",
+                        iconRes = cardTypeIconRes(CardType.CHALLENGE),
+                        atmosphere = atmosphere
+                    )
+                    Text(
+                        text = card.topic.uppercase(),
+                        style = SparkType.kicker,
+                        color = SparkPalette.Muted,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+
+                CardType.QUIZ -> {
+                    NotchedTypeBadge(
+                        label = "QUICK CHECK · ${card.topic.uppercase()}",
+                        iconRes = cardTypeIconRes(CardType.QUIZ),
+                        atmosphere = atmosphere
+                    )
+                    Spacer(Modifier.width(8.dp))
+                }
+
+                CardType.QUOTE -> {
+                    NotchedTypeBadge(
+                        label = card.topic.uppercase(),
+                        iconRes = cardTypeIconRes(CardType.QUOTE),
+                        atmosphere = atmosphere
+                    )
+                    Spacer(Modifier.width(8.dp))
                 }
             }
         }
 
-        // Top-Right Bookmark Ribbon Tag: 34px × 56px, right: 28px, fill #F2B632, number in #1A1A18
-        Box(
-            modifier = Modifier
-                .align(Alignment.TopEnd)
-                .padding(end = 28.dp)
-                .size(width = 34.dp, height = 56.dp)
-                .clip(RibbonShape)
-                .background(GoldAccent),
-            contentAlignment = Alignment.TopCenter
-        ) {
-            Text(
-                text = ribbonNumber,
-                fontSize = 15.sp,
-                fontWeight = FontWeight.SemiBold,
-                color = CardBackground,
-                modifier = Modifier.padding(top = 10.dp)
-            )
-        }
-
-        // Floating Double-Tap Heart Burst Overlay
-        if (doubleTapBurst.value > 0f && doubleTapBurst.value < 1f) {
-            val progress = doubleTapBurst.value
+        // Mandatory provenance tag when card is AI-written and unverified (AGENTS.md §1.7)
+        if (card.aiGenerated && !card.grounded) {
             Box(
                 modifier = Modifier
-                    .fillMaxSize()
-                    .graphicsLayer {
-                        scaleX = 0.6f + progress * 0.9f
-                        scaleY = 0.6f + progress * 0.9f
-                        alpha = (1f - progress).coerceIn(0f, 1f)
-                        translationY = -progress * 80.dp.toPx()
-                    },
-                contentAlignment = Alignment.Center
+                    .heightIn(min = 48.dp)
+                    .sparkPress(
+                        onClick = onProvenanceClick,
+                        shape = SparkShapes.notchedTag,
+                        role = Role.Button,
+                        contentDescription = "AI-written, unverified. Tap to learn why you're seeing this card."
+                    ),
+                contentAlignment = Alignment.CenterStart
             ) {
-                Canvas(modifier = Modifier.size(72.dp)) {
-                    val scale = size.width / 24f
-                    val path = Path().apply {
-                        moveTo(12f * scale, 21.35f * scale)
-                        cubicTo(11.45f * scale, 20.85f * scale, 2f * scale, 12.28f * scale, 2f * scale, 7.5f * scale)
-                        cubicTo(2f * scale, 4.42f * scale, 4.42f * scale, 2f * scale, 7.5f * scale, 2f * scale)
-                        cubicTo(9.24f * scale, 2f * scale, 10.91f * scale, 2.81f * scale, 12f * scale, 4.09f * scale)
-                        cubicTo(13.09f * scale, 2.81f * scale, 14.76f * scale, 2f * scale, 16.5f * scale, 2f * scale)
-                        cubicTo(19.58f * scale, 2f * scale, 22f * scale, 4.42f * scale, 22f * scale, 7.5f * scale)
-                        cubicTo(22f * scale, 12.28f * scale, 12.55f * scale, 20.85f * scale, 12f * scale, 21.35f * scale)
-                        close()
-                    }
-                    drawPath(path, color = GoldAccent)
+                Box(
+                    modifier = Modifier
+                        .clip(SparkShapes.notchedTag)
+                        .background(SparkPalette.Raise3.copy(alpha = 0.88f))
+                        .border(1.dp, SparkPalette.Outline.copy(alpha = 0.45f), SparkShapes.notchedTag)
+                        .padding(horizontal = 10.dp, vertical = 4.dp)
+                ) {
+                    Text(
+                        text = "AI-written · unverified",
+                        style = SparkType.compactMeta,
+                        color = SparkPalette.Sand
+                    )
                 }
             }
         }
     }
+}
 
-    if (showWhy) {
-        AlertDialog(
-            onDismissRequest = { showWhy = false },
-            title = { Text("About this card", color = IvoryText) },
-            text = {
-                Column {
-                    Text("Type: ${card.type.name} · Topic: ${card.topic}", color = BodyTextColor)
-                    Spacer(modifier = Modifier.height(8.dp))
-                    Text("Source: ${card.source}", color = BodyTextColor)
-                    if (card.bookLine != null) {
-                        Spacer(modifier = Modifier.height(4.dp))
-                        Text("Book: ${card.bookLine}", color = BodyTextColor)
-                    }
-                    Spacer(modifier = Modifier.height(8.dp))
-                    Text(
-                        if (card.grounded) "Grounded in the source text ✓"
-                        else "AI-written, unverified — treat as a lead, not a fact.",
-                        color = if (card.grounded) GoldAccent else MutedText
-                    )
-                }
-            },
-            confirmButton = {
-                TextButton(onClick = { showWhy = false }) {
-                    Text("Close", color = GoldAccent)
-                }
-            },
-            containerColor = CardBackground
+@Composable
+private fun NotchedTypeBadge(
+    label: String,
+    iconRes: Int,
+    atmosphere: CardAtmosphere
+) {
+    Row(
+        modifier = Modifier
+            .clip(SparkShapes.notchedTag)
+            .background(atmosphere.pillBg)
+            .padding(horizontal = 10.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(
+            painter = painterResource(iconRes),
+            contentDescription = null,
+            tint = atmosphere.pillText,
+            modifier = Modifier.size(14.dp)
+        )
+        Spacer(Modifier.width(6.dp))
+        Text(
+            text = label,
+            style = SparkType.kicker,
+            color = atmosphere.pillText,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
         )
     }
 }
 
-/** Standard Body with 17sp serif typography and drop cap */
 @Composable
-private fun StandardBodyEditorial(card: Card) {
-    val cleanBody = remember(card.body) {
-        card.body
-            .replace(Regex("^###[^\n\r]+", RegexOption.MULTILINE), "")
-            .replace(Regex("\\*\\*([^*]+)\\*\\*"), "$1")
-            .replace(Regex("\\*([^*]+)\\*"), "$1")
-            .trim()
-    }
-
-    val paragraphs = remember(cleanBody) {
-        cleanBody.split(Regex("\n+")).filter { it.isNotBlank() }
-    }
-
-    paragraphs.forEachIndexed { index, paragraph ->
-        if (index > 0) {
-            Spacer(Modifier.height(10.dp))
-        }
-
-        if (index == 0 && paragraph.isNotEmpty()) {
-            val firstChar = paragraph.take(1)
-            val restOfPara = paragraph.drop(1)
-            val annotated = buildAnnotatedString {
-                withStyle(
-                    SpanStyle(
-                        fontFamily = FontFamily.Serif,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 32.sp,
-                        color = GoldAccent
-                    )
-                ) {
-                    append(firstChar)
-                }
-                withStyle(
-                    SpanStyle(
-                        fontFamily = FontFamily.Serif,
-                        fontSize = 17.sp,
-                        color = BodyTextColor
-                    )
-                ) {
-                    append(restOfPara)
-                }
-            }
-            Text(
-                text = annotated,
-                lineHeight = 25.sp
-            )
-        } else {
-            Text(
-                text = paragraph,
-                fontFamily = FontFamily.Serif,
-                fontSize = 17.sp,
-                lineHeight = 25.sp,
-                color = BodyTextColor
-            )
-        }
-    }
-}
-
-/** Quote Card Body with elegant serif styling and golden quotes */
-@Composable
-private fun QuoteBodyEditorial(card: Card) {
+private fun BookIdeaCenterStage(
+    card: Card,
+    richBody: AnnotatedString,
+    atmosphere: CardAtmosphere,
+    onOverflowDetected: () -> Unit
+) {
     Text(
-        text = buildAnnotatedString {
-            withStyle(SpanStyle(color = GoldAccent, fontSize = 28.sp, fontWeight = FontWeight.Bold)) {
-                append("“")
-            }
-            append(card.body.trim('"', '\u201C', '\u201D'))
-            withStyle(SpanStyle(color = GoldAccent, fontSize = 28.sp, fontWeight = FontWeight.Bold)) {
-                append("”")
-            }
-        },
-        fontFamily = FontFamily.Serif,
-        fontStyle = FontStyle.Italic,
-        fontSize = 22.sp,
+        text = card.title,
+        fontFamily = SparkFont.Display,
+        fontWeight = FontWeight.Medium,
+        fontSize = 24.sp,
         lineHeight = 30.sp,
-        color = IvoryText
+        letterSpacing = (-0.5).sp,
+        color = SparkPalette.OnPage,
+        maxLines = 3,
+        overflow = TextOverflow.Ellipsis,
+        modifier = Modifier.semantics { heading() }
     )
+
+    Spacer(Modifier.height(10.dp))
+    OrnamentalDivider(starColor = atmosphere.accent.copy(alpha = 0.65f))
+    Spacer(Modifier.height(10.dp))
+
+    Text(
+        text = richBody,
+        style = SparkType.body,
+        color = SparkPalette.OnPageDim,
+        overflow = TextOverflow.Ellipsis,
+        maxLines = 9,
+        onTextLayout = { if (it.hasVisualOverflow) onOverflowDetected() }
+    )
+
+    if (card.actionLine.isNotBlank()) {
+        Spacer(Modifier.height(14.dp))
+        TryThisTodayDrawer(
+            cardId = card.id,
+            actionLine = card.actionLine,
+            accent = atmosphere.accent
+        )
+    }
 }
 
-/** Quiz Card Body with capsules in dark editorial theme */
 @Composable
-private fun QuizBodyEditorial(card: Card, onAnswered: (Boolean) -> Unit) {
-    val quiz = card.quiz
+private fun ConceptCenterStage(
+    card: Card,
+    richBody: AnnotatedString,
+    atmosphere: CardAtmosphere,
+    onOverflowDetected: () -> Unit
+) {
     Text(
-        text = card.body,
-        fontFamily = FontFamily.Serif,
-        fontSize = 16.sp,
-        lineHeight = 24.sp,
-        color = BodyTextColor
+        text = card.title,
+        fontFamily = SparkFont.Display,
+        fontWeight = FontWeight.Medium,
+        fontSize = 24.sp,
+        lineHeight = 30.sp,
+        letterSpacing = (-0.5).sp,
+        color = SparkPalette.OnPage,
+        maxLines = 3,
+        overflow = TextOverflow.Ellipsis,
+        modifier = Modifier.semantics { heading() }
     )
+
+    Spacer(Modifier.height(14.dp))
+
+    // Mental-model breakdown slab with left accent rule
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(SparkShapes.slab)
+            .background(SparkPalette.Raise1.copy(alpha = 0.72f))
+            .border(1.dp, SparkPalette.Line.copy(alpha = 0.5f), SparkShapes.slab)
+            .padding(horizontal = 14.dp, vertical = 14.dp)
+    ) {
+        Box(
+            modifier = Modifier
+                .width(3.dp)
+                .heightIn(min = 36.dp)
+                .clip(SparkShapes.pill)
+                .background(atmosphere.accent.copy(alpha = 0.8f))
+        )
+        Spacer(Modifier.width(12.dp))
+        Text(
+            text = richBody,
+            style = SparkType.body,
+            color = SparkPalette.OnPageDim,
+            overflow = TextOverflow.Ellipsis,
+            maxLines = 8,
+            onTextLayout = { if (it.hasVisualOverflow) onOverflowDetected() }
+        )
+    }
+
+    if (card.actionLine.isNotBlank()) {
+        Spacer(Modifier.height(14.dp))
+        TryThisTodayDrawer(
+            cardId = card.id,
+            actionLine = card.actionLine,
+            accent = atmosphere.accent
+        )
+    }
+}
+
+@Composable
+private fun QuoteCenterStage(
+    card: Card,
+    cleanQuote: String,
+    authorLine: String,
+    atmosphere: CardAtmosphere,
+    saved: Boolean,
+    onToggleSave: () -> Unit,
+    onOpenShare: () -> Unit,
+    onOverflowDetected: () -> Unit
+) {
+    val haptics = rememberSparkHaptics()
+    val context = LocalContext.current
+    var highlighted by remember(card.id) { mutableStateOf(false) }
+    var copied by remember(card.id) { mutableStateOf(false) }
+
+    LaunchedEffect(copied) {
+        if (copied) {
+            delay(2_000)
+            copied = false
+        }
+    }
+
+    val infiniteTransition = rememberInfiniteTransition(label = "quoteMarkPulse")
+    val markScale by infiniteTransition.animateFloat(
+        initialValue = 1f,
+        targetValue = 1.06f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 2_400, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "quoteMarkScale"
+    )
+    val quoteHighlightBg by animateColorAsState(
+        targetValue = if (highlighted) SparkPalette.Amber.copy(alpha = 0.09f) else Color.Transparent,
+        animationSpec = tween(200),
+        label = "quoteHighlightBg"
+    )
+    val quoteHighlightBorder by animateColorAsState(
+        targetValue = if (highlighted) SparkPalette.Amber.copy(alpha = 0.30f) else Color.Transparent,
+        animationSpec = tween(200),
+        label = "quoteHighlightBorder"
+    )
+
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Text(
+            text = "“",
+            fontFamily = SparkFont.Display,
+            fontSize = 54.sp,
+            lineHeight = 46.sp,
+            color = SparkPalette.Amber,
+            modifier = Modifier.graphicsLayer {
+                scaleX = markScale
+                scaleY = markScale
+            }
+        )
+
+        Spacer(Modifier.height(4.dp))
+
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(SparkShapes.card)
+                .background(quoteHighlightBg)
+                .border(1.dp, quoteHighlightBorder, SparkShapes.card)
+                .sparkPress(
+                    onClick = {
+                        haptics.tick()
+                        highlighted = !highlighted
+                    },
+                    shape = SparkShapes.card,
+                    squishScale = 0.99f,
+                    role = Role.Button,
+                    contentDescription = "Quote: $cleanQuote. Tap for copy and share options."
+                )
+                .padding(horizontal = 12.dp, vertical = 12.dp)
+        ) {
+            Text(
+                text = cleanQuote,
+                fontFamily = SparkFont.Display,
+                fontStyle = FontStyle.Italic,
+                fontWeight = FontWeight.Normal,
+                fontSize = 21.sp,
+                lineHeight = 30.sp,
+                letterSpacing = (-0.2).sp,
+                color = SparkPalette.OnPage,
+                textAlign = TextAlign.Center,
+                maxLines = 8,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.fillMaxWidth(),
+                onTextLayout = { if (it.hasVisualOverflow) onOverflowDetected() }
+            )
+        }
+
+        AnimatedVisibility(
+            visible = highlighted,
+            enter = fadeIn(tween(180)) + expandVertically(),
+            exit = fadeOut(tween(140)) + shrinkVertically()
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 10.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally)
+            ) {
+                QuoteQuickChip(
+                    label = if (copied) "Copied ✓" else "Copy",
+                    accent = copied,
+                    onClick = {
+                        val copyText = if (authorLine.isNotBlank()) "“$cleanQuote” — $authorLine" else "“$cleanQuote”"
+                        val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                        cm?.setPrimaryClip(ClipData.newPlainText("SPARK quote", copyText))
+                        copied = true
+                        haptics.confirm()
+                    }
+                )
+                QuoteQuickChip(
+                    label = "Share card",
+                    accent = false,
+                    onClick = onOpenShare
+                )
+                QuoteQuickChip(
+                    label = if (saved) "Saved ✓" else "Save",
+                    accent = saved,
+                    onClick = onToggleSave
+                )
+            }
+        }
+
+        Spacer(Modifier.height(16.dp))
+        OrnamentalDivider(starColor = atmosphere.accent.copy(alpha = 0.65f))
+        Spacer(Modifier.height(10.dp))
+
+        if (authorLine.isNotBlank()) {
+            Text(
+                text = authorLine,
+                style = SparkType.meta,
+                color = SparkPalette.Sand,
+                textAlign = TextAlign.Center,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
+}
+
+@Composable
+private fun QuoteQuickChip(
+    label: String,
+    accent: Boolean,
+    onClick: () -> Unit
+) {
+    Box(
+        modifier = Modifier
+            .defaultMinSize(minHeight = 48.dp)
+            .clip(SparkShapes.pill)
+            .background(if (accent) SparkPalette.Amber.copy(alpha = 0.16f) else SparkPalette.Raise2)
+            .border(
+                1.dp,
+                if (accent) SparkPalette.Amber.copy(alpha = 0.55f) else SparkPalette.Line,
+                SparkShapes.pill
+            )
+            .sparkPress(
+                onClick = onClick,
+                shape = SparkShapes.pill,
+                role = Role.Button,
+                contentDescription = label
+            )
+            .padding(horizontal = 14.dp, vertical = 10.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text = label,
+            style = SparkType.compactMeta,
+            color = if (accent) SparkPalette.Amber else SparkPalette.OnPage
+        )
+    }
+}
+
+@Composable
+private fun ChallengeCenterStage(
+    card: Card,
+    richBody: AnnotatedString,
+    atmosphere: CardAtmosphere,
+    onOverflowDetected: () -> Unit
+) {
+    val haptics = rememberSparkHaptics()
+    val scope = rememberCoroutineScope()
+    var committed by remember(card.id) { mutableStateOf(false) }
+    var doneToday by remember(card.id) { mutableStateOf(false) }
+    var tapHintVisible by remember(card.id) { mutableStateOf(false) }
+    val holdProgress = remember(card.id) { Animatable(0f) }
+
+    LaunchedEffect(tapHintVisible) {
+        if (tapHintVisible) {
+            delay(1_800)
+            tapHintVisible = false
+        }
+    }
+
+    Text(
+        text = card.title,
+        fontFamily = SparkFont.Display,
+        fontWeight = FontWeight.Medium,
+        fontSize = 24.sp,
+        lineHeight = 30.sp,
+        letterSpacing = (-0.5).sp,
+        color = SparkPalette.OnPage,
+        maxLines = 3,
+        overflow = TextOverflow.Ellipsis,
+        modifier = Modifier.semantics { heading() }
+    )
+
+    Spacer(Modifier.height(12.dp))
+
+    Text(
+        text = richBody,
+        style = SparkType.body,
+        color = SparkPalette.OnPageDim,
+        maxLines = 7,
+        overflow = TextOverflow.Ellipsis,
+        onTextLayout = { if (it.hasVisualOverflow) onOverflowDetected() }
+    )
+
+    if (card.actionLine.isNotBlank()) {
+        Spacer(Modifier.height(10.dp))
+        Text(
+            text = card.actionLine,
+            style = SparkType.meta,
+            color = SparkPalette.Sand
+        )
+    }
+
+    Spacer(Modifier.height(18.dp))
+
+    if (!committed) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .defaultMinSize(minHeight = 52.dp)
+                .clip(SparkShapes.pill)
+                .background(SparkPalette.Raise2)
+                .border(1.dp, SparkPalette.Amber.copy(alpha = 0.45f), SparkShapes.pill)
+                .pointerInput(card.id) {
+                    detectTapGestures(
+                        onPress = {
+                            val holdJob = scope.launch {
+                                holdProgress.animateTo(
+                                    targetValue = 1f,
+                                    animationSpec = tween(durationMillis = 1_500)
+                                )
+                                committed = true
+                                haptics.confirm()
+                            }
+                            val released = try {
+                                tryAwaitRelease()
+                            } finally {
+                                if (!committed) {
+                                    holdJob.cancel()
+                                    scope.launch {
+                                        holdProgress.animateTo(0f, animationSpec = tween(180))
+                                    }
+                                }
+                            }
+                            if (released && !committed && holdProgress.value < 0.25f) {
+                                tapHintVisible = true
+                            }
+                        }
+                    )
+                }
+                .semantics(mergeDescendants = true) {
+                    role = Role.Button
+                    contentDescription = "Hold 1.5 seconds to commit to this challenge"
+                    onClick {
+                        committed = true
+                        haptics.confirm()
+                        true
+                    }
+                }
+                .padding(horizontal = 18.dp, vertical = 12.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.Center
+            ) {
+                Box(
+                    modifier = Modifier.size(24.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Canvas(modifier = Modifier.fillMaxSize()) {
+                        val stroke = 2.4.dp.toPx()
+                        drawCircle(
+                            color = SparkPalette.Line,
+                            style = Stroke(width = stroke)
+                        )
+                        if (holdProgress.value > 0.01f) {
+                            drawArc(
+                                color = SparkPalette.Amber,
+                                startAngle = -90f,
+                                sweepAngle = 360f * holdProgress.value.coerceIn(0f, 1f),
+                                useCenter = false,
+                                style = Stroke(width = stroke, cap = StrokeCap.Round)
+                            )
+                        }
+                    }
+                    SparkStarGlyph(
+                        modifier = Modifier.size(10.dp),
+                        color = SparkPalette.Amber
+                    )
+                }
+                Spacer(Modifier.width(10.dp))
+                Text(
+                    text = when {
+                        holdProgress.value > 0.05f -> "Keep holding…"
+                        tapHintVisible -> "Hold 1.5s to commit"
+                        else -> "Hold 1.5s to commit"
+                    },
+                    style = SparkType.meta,
+                    fontWeight = FontWeight.SemiBold,
+                    color = SparkPalette.OnPage
+                )
+            }
+        }
+    } else {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .defaultMinSize(minHeight = 52.dp)
+                .clip(SparkShapes.pill)
+                .background(SparkPalette.TealContainer)
+                .border(1.dp, SparkPalette.Teal.copy(alpha = 0.6f), SparkShapes.pill)
+                .sparkPress(
+                    onClick = {
+                        doneToday = !doneToday
+                        if (doneToday) haptics.confirm() else haptics.tick()
+                    },
+                    shape = SparkShapes.pill,
+                    role = Role.Button,
+                    contentDescription = if (doneToday) "Marked I did it" else "Committed. Tap when done."
+                )
+                .padding(horizontal = 18.dp, vertical = 12.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.Center
+            ) {
+                AnimatedCheckGlyph(
+                    visible = true,
+                    color = SparkPalette.Teal,
+                    modifier = Modifier.size(18.dp)
+                )
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    text = if (doneToday) "✓ I did it" else "✓ Committed · I'll try this today",
+                    style = SparkType.meta,
+                    fontWeight = FontWeight.SemiBold,
+                    color = SparkPalette.OnTealContainer
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun QuizCenterStage(
+    card: Card,
+    plainQuestion: String,
+    atmosphere: CardAtmosphere,
+    onAnswered: (Boolean) -> Unit,
+    onShowFullQuestion: () -> Unit
+) {
+    val haptics = rememberSparkHaptics()
+    val scope = rememberCoroutineScope()
+    val quiz = card.quiz
+
+    var selected by remember(card.id) { mutableStateOf<Int?>(null) }
+    var questionOverflow by remember(card.id) { mutableStateOf(false) }
+    val wrongShake = remember(card.id) { Animatable(0f) }
+
+    Text(
+        text = card.title,
+        fontFamily = SparkFont.Display,
+        fontWeight = FontWeight.Medium,
+        fontSize = 21.sp,
+        lineHeight = 27.sp,
+        letterSpacing = (-0.4).sp,
+        color = SparkPalette.OnPage,
+        maxLines = 3,
+        overflow = TextOverflow.Ellipsis,
+        modifier = Modifier.semantics { heading() }
+    )
+
+    if (plainQuestion.isNotBlank() && plainQuestion != card.title) {
+        Spacer(Modifier.height(6.dp))
+        Text(
+            text = plainQuestion,
+            style = SparkType.body,
+            fontSize = 14.sp,
+            lineHeight = 20.sp,
+            color = SparkPalette.OnPageDim,
+            maxLines = 4,
+            overflow = TextOverflow.Ellipsis,
+            onTextLayout = { if (it.hasVisualOverflow) questionOverflow = true }
+        )
+        if (questionOverflow) {
+            Box(
+                modifier = Modifier
+                    .padding(top = 4.dp)
+                    .defaultMinSize(minHeight = 36.dp)
+                    .clip(SparkShapes.notchedTag)
+                    .sparkPress(
+                        onClick = onShowFullQuestion,
+                        shape = SparkShapes.notchedTag,
+                        role = Role.Button,
+                        contentDescription = "Read full question"
+                    )
+                    .padding(vertical = 4.dp, horizontal = 2.dp),
+                contentAlignment = Alignment.CenterStart
+            ) {
+                Text(
+                    text = "Read full question →",
+                    style = SparkType.compactMeta,
+                    color = SparkPalette.Amber
+                )
+            }
+        }
+    }
+
     Spacer(Modifier.height(12.dp))
     if (quiz == null) return
 
-    var selected by remember { mutableStateOf<Int?>(null) }
     quiz.options.forEachIndexed { index, option ->
         val label = ('A' + index).toString()
-        Surface(
-            onClick = {
-                if (selected == null) {
-                    selected = index
-                    onAnswered(index == quiz.correctIndex)
-                }
-            },
+        val isAnswered = selected != null
+        val isSelected = selected == index
+        val isCorrectOption = index == quiz.correctIndex
+        val isWrongSelected = isAnswered && isSelected && !isCorrectOption
+
+        val containerColor = when {
+            !isAnswered -> SparkPalette.Raise2
+            isCorrectOption -> SparkPalette.TealContainer
+            isWrongSelected -> SparkPalette.ClayContainer
+            else -> SparkPalette.Raise1.copy(alpha = 0.65f)
+        }
+        val borderColor = when {
+            !isAnswered -> SparkPalette.Line
+            isCorrectOption -> SparkPalette.Teal.copy(alpha = 0.7f)
+            isWrongSelected -> SparkPalette.Clay.copy(alpha = 0.75f)
+            else -> SparkPalette.Line.copy(alpha = 0.45f)
+        }
+        val textColor = when {
+            !isAnswered -> SparkPalette.OnPage
+            isCorrectOption -> SparkPalette.OnTealContainer
+            isWrongSelected -> SparkPalette.Clay
+            else -> SparkPalette.Muted
+        }
+
+        Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(bottom = 8.dp),
-            shape = RoundedCornerShape(100.dp),
-            color = IvoryText.copy(alpha = 0.08f),
-            border = BorderStroke(1.dp, IvoryText.copy(alpha = 0.22f))
+                .padding(bottom = 7.dp)
+                .graphicsLayer {
+                    if (isWrongSelected) {
+                        translationX = wrongShake.value.dp.toPx()
+                    }
+                }
+                .defaultMinSize(minHeight = 48.dp)
+                .clip(SparkShapes.slab)
+                .background(containerColor)
+                .border(1.dp, borderColor, SparkShapes.slab)
+                .sparkPress(
+                    enabled = !isAnswered,
+                    onClick = {
+                        if (selected == null) {
+                            selected = index
+                            val correct = index == quiz.correctIndex
+                            onAnswered(correct)
+                            if (correct) {
+                                haptics.confirm()
+                            } else {
+                                haptics.reject()
+                                scope.launch {
+                                    wrongShake.snapTo(0f)
+                                    wrongShake.animateTo(-10f, tween(45))
+                                    wrongShake.animateTo(8f, tween(45))
+                                    wrongShake.animateTo(-5f, tween(45))
+                                    wrongShake.animateTo(3f, tween(45))
+                                    wrongShake.animateTo(0f, tween(45))
+                                }
+                            }
+                        }
+                    },
+                    shape = SparkShapes.slab,
+                    role = Role.Button,
+                    contentDescription = "Option $label: $option"
+                )
+                .padding(horizontal = 14.dp, vertical = 11.dp)
         ) {
-            val mark = when {
-                selected == null -> ""
-                index == quiz.correctIndex -> " ✓"
-                index == selected -> " ✗"
-                else -> ""
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(
+                    text = "$label) $option",
+                    style = SparkType.meta,
+                    fontSize = 13.5.sp,
+                    color = textColor,
+                    modifier = Modifier.weight(1f)
+                )
+                if (isAnswered && isCorrectOption) {
+                    Spacer(Modifier.width(8.dp))
+                    AnimatedCheckGlyph(
+                        visible = true,
+                        color = SparkPalette.Teal,
+                        modifier = Modifier.size(18.dp)
+                    )
+                } else if (isWrongSelected) {
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        text = "✗",
+                        style = SparkType.meta,
+                        color = SparkPalette.Clay
+                    )
+                }
             }
-            Text(
-                text = "$label) $option$mark",
-                fontSize = 14.sp,
-                color = if (selected != null && index == quiz.correctIndex) GoldAccent else IvoryText,
-                modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
-            )
         }
     }
-    if (selected != null) {
-        Spacer(Modifier.height(8.dp))
+
+    AnimatedVisibility(
+        visible = selected != null,
+        enter = fadeIn(tween(SparkMotion.FadeInMs)) + expandVertically(),
+        exit = fadeOut(tween(SparkMotion.FadeOutMs)) + shrinkVertically()
+    ) {
+        val answeredCorrectly = selected == quiz.correctIndex
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = 6.dp)
+        ) {
+            Text(
+                text = quiz.explanation,
+                style = SparkType.compactMeta,
+                fontSize = 12.5.sp,
+                lineHeight = 18.sp,
+                color = SparkPalette.OnPageDim,
+                maxLines = 4,
+                overflow = TextOverflow.Ellipsis
+            )
+            Spacer(Modifier.height(6.dp))
+            Box(
+                modifier = Modifier
+                    .clip(SparkShapes.notchedTag)
+                    .background(
+                        if (answeredCorrectly) SparkPalette.TealContainer
+                        else SparkPalette.AmberContainer
+                    )
+                    .padding(horizontal = 10.dp, vertical = 4.dp)
+            ) {
+                Text(
+                    text = if (answeredCorrectly) "✦ Next review in 3 days" else "↺ Back tomorrow",
+                    style = SparkType.compactMeta,
+                    color = if (answeredCorrectly) SparkPalette.OnTealContainer else SparkPalette.OnAmberContainer
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun AudioCenterStage(
+    card: Card,
+    richBody: AnnotatedString,
+    atmosphere: CardAtmosphere,
+    player: AudioPlayerBox?,
+    onOpenAudioPlayer: () -> Unit,
+    onOverflowDetected: () -> Unit
+) {
+    val haptics = rememberSparkHaptics()
+    val url = card.audioUrl
+    val resolvedUrl = remember(url) {
+        if (url == null) null
+        else if (url.startsWith("http://") || url.startsWith("https://")) url
+        else "${BuildConfig.API_BASE_URL.removeSuffix("/")}/${url.removePrefix("/")}"
+    }
+    val playing by remember(player, url, resolvedUrl) {
+        (player?.state ?: kotlinx.coroutines.flow.flowOf(com.spark.app.audio.AudioUi()))
+            .map { ui -> (ui.url == url || ui.url == resolvedUrl) && ui.playing && !ui.failed }
+            .distinctUntilChanged()
+    }.collectAsStateWithLifecycle(initialValue = false)
+
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier.padding(bottom = 8.dp)
+    ) {
+        EqualizerBars(
+            isPlaying = playing,
+            color = SparkPalette.Amber,
+            modifier = Modifier.size(width = 18.dp, height = 14.dp)
+        )
+        Spacer(Modifier.width(8.dp))
         Text(
-            text = quiz.explanation,
-            fontSize = 13.sp,
-            lineHeight = 18.sp,
-            color = BodyTextColor
+            text = if (playing) "NOW PLAYING" else "AUDIO CHAPTER",
+            style = SparkType.kicker,
+            color = atmosphere.accent
+        )
+    }
+
+    Text(
+        text = card.title,
+        fontFamily = SparkFont.Display,
+        fontWeight = FontWeight.Medium,
+        fontSize = 23.sp,
+        lineHeight = 29.sp,
+        letterSpacing = (-0.4).sp,
+        color = SparkPalette.OnPage,
+        maxLines = 3,
+        overflow = TextOverflow.Ellipsis,
+        modifier = Modifier.semantics { heading() }
+    )
+
+    Spacer(Modifier.height(10.dp))
+
+    Text(
+        text = richBody,
+        style = SparkType.body,
+        color = SparkPalette.OnPageDim,
+        maxLines = 4,
+        overflow = TextOverflow.Ellipsis,
+        onTextLayout = { if (it.hasVisualOverflow) onOverflowDetected() }
+    )
+
+    Spacer(Modifier.height(12.dp))
+
+    Box(
+        modifier = Modifier
+            .defaultMinSize(minHeight = 48.dp)
+            .clip(SparkShapes.pill)
+            .background(SparkPalette.Raise2)
+            .border(1.dp, SparkPalette.Line, SparkShapes.pill)
+            .sparkPress(
+                onClick = {
+                    haptics.tick()
+                    onOpenAudioPlayer()
+                },
+                shape = SparkShapes.pill,
+                role = Role.Button,
+                contentDescription = "Open full player"
+            )
+            .padding(horizontal = 14.dp, vertical = 10.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text = "Open full player →",
+            style = SparkType.meta,
+            color = SparkPalette.Amber
         )
     }
 }
 
+@Composable
+private fun TryThisTodayDrawer(
+    cardId: String,
+    actionLine: String,
+    accent: Color
+) {
+    val haptics = rememberSparkHaptics()
+    var expanded by remember(cardId) { mutableStateOf(true) }
+    var tried by remember(cardId) { mutableStateOf(false) }
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(SparkShapes.slab)
+            .background(if (tried) SparkPalette.TealContainer.copy(alpha = 0.7f) else SparkPalette.Raise2)
+            .border(
+                1.dp,
+                if (tried) SparkPalette.Teal.copy(alpha = 0.55f) else SparkPalette.Line,
+                SparkShapes.slab
+            )
+            .padding(horizontal = 14.dp, vertical = 10.dp)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .defaultMinSize(minHeight = 36.dp)
+                .sparkPress(
+                    onClick = {
+                        haptics.tick()
+                        expanded = !expanded
+                    },
+                    shape = SparkShapes.slab,
+                    role = Role.Button,
+                    stateDescription = if (expanded) "Expanded" else "Collapsed"
+                ),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = "TRY THIS TODAY",
+                style = SparkType.kicker,
+                color = if (tried) SparkPalette.Teal else accent
+            )
+            Text(
+                text = if (expanded) "Hide" else "Show",
+                style = SparkType.compactMeta,
+                color = SparkPalette.Muted
+            )
+        }
+
+        AnimatedVisibility(
+            visible = expanded,
+            enter = fadeIn(tween(SparkMotion.FadeInMs)) + expandVertically(),
+            exit = fadeOut(tween(SparkMotion.FadeOutMs)) + shrinkVertically()
+        ) {
+            Column(modifier = Modifier.padding(top = 6.dp)) {
+                Text(
+                    text = actionLine,
+                    style = SparkType.body,
+                    fontSize = 14.sp,
+                    lineHeight = 20.sp,
+                    color = SparkPalette.OnPage,
+                    maxLines = 3,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Spacer(Modifier.height(8.dp))
+                Box(
+                    modifier = Modifier
+                        .defaultMinSize(minHeight = 48.dp)
+                        .clip(SparkShapes.pill)
+                        .background(if (tried) SparkPalette.TealContainer else SparkPalette.Raise3)
+                        .border(
+                            1.dp,
+                            if (tried) SparkPalette.Teal else SparkPalette.Line,
+                            SparkShapes.pill
+                        )
+                        .sparkPress(
+                            onClick = {
+                                tried = !tried
+                                if (tried) haptics.confirm() else haptics.tick()
+                            },
+                            shape = SparkShapes.pill,
+                            role = Role.Checkbox,
+                            stateDescription = if (tried) "Tried" else "Not tried",
+                            contentDescription = if (tried) "Tried" else "Try this"
+                        )
+                        .padding(horizontal = 14.dp, vertical = 8.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        if (tried) {
+                            AnimatedCheckGlyph(
+                                visible = true,
+                                color = SparkPalette.Teal,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(Modifier.width(6.dp))
+                        }
+                        Text(
+                            text = if (tried) "Tried ✓" else "Try this",
+                            style = SparkType.compactMeta,
+                            color = if (tried) SparkPalette.OnTealContainer else SparkPalette.OnPage
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ThumbActionBar(
+    saved: Boolean,
+    liked: Boolean,
+    disliked: Boolean,
+    isTtsActive: Boolean,
+    onSave: () -> Unit,
+    onLike: () -> Unit,
+    onDislike: () -> Unit,
+    onListenTts: () -> Unit,
+    onInfo: () -> Unit
+) {
+    val saveSweepAlpha by animateFloatAsState(
+        targetValue = if (saved) 0.16f else 0f,
+        animationSpec = tween(220),
+        label = "saveSweepAlpha"
+    )
+    val savePopScale by animateFloatAsState(
+        targetValue = if (saved) 1.08f else 1f,
+        animationSpec = SparkMotion.bouncyMicro,
+        label = "savePopScale"
+    )
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 4.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        // Save with amber sweep & bouncy pop
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier
+                .size(48.dp)
+                .clip(SparkShapes.pill)
+                .background(SparkPalette.Amber.copy(alpha = saveSweepAlpha))
+                .graphicsLayer {
+                    scaleX = savePopScale
+                    scaleY = savePopScale
+                }
+                .sparkPress(
+                    onClick = onSave,
+                    shape = SparkShapes.pill,
+                    role = Role.Button,
+                    contentDescription = "Save card",
+                    stateDescription = if (saved) "Saved" else "Not saved"
+                )
+        ) {
+            BookmarkGlyph(
+                filled = saved,
+                tint = if (saved) SparkPalette.Amber else SparkPalette.OnPageDim
+            )
+        }
+
+        // Like
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier
+                .size(48.dp)
+                .clip(SparkShapes.pill)
+                .sparkPress(
+                    onClick = onLike,
+                    shape = SparkShapes.pill,
+                    role = Role.Button,
+                    contentDescription = "Like card",
+                    stateDescription = if (liked) "Liked" else "Not liked"
+                )
+        ) {
+            HeartGlyph(
+                filled = liked,
+                tint = if (liked) SparkPalette.Amber else SparkPalette.OnPageDim
+            )
+        }
+
+        // Dislike
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier
+                .size(48.dp)
+                .clip(SparkShapes.pill)
+                .sparkPress(
+                    onClick = onDislike,
+                    shape = SparkShapes.pill,
+                    role = Role.Button,
+                    contentDescription = "Dislike card",
+                    stateDescription = if (disliked) "Disliked" else "Not disliked"
+                )
+        ) {
+            Icon(
+                painter = painterResource(
+                    if (disliked) R.drawable.ic_thumb_down_filled_24 else R.drawable.ic_thumb_down_24
+                ),
+                contentDescription = null,
+                tint = if (disliked) SparkPalette.Clay else SparkPalette.Muted,
+                modifier = Modifier.size(20.dp)
+            )
+        }
+
+        // Listen (TTS) with live EqualizerBars while speaking
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier
+                .size(48.dp)
+                .clip(SparkShapes.pill)
+                .background(if (isTtsActive) SparkPalette.Amber.copy(alpha = 0.14f) else Color.Transparent)
+                .sparkPress(
+                    onClick = onListenTts,
+                    shape = SparkShapes.pill,
+                    role = Role.Button,
+                    contentDescription = if (isTtsActive) "Stop listening" else "Listen to card",
+                    stateDescription = if (isTtsActive) "Speaking" else "Off"
+                )
+        ) {
+            if (isTtsActive) {
+                EqualizerBars(
+                    isPlaying = true,
+                    color = SparkPalette.Amber,
+                    modifier = Modifier.size(width = 18.dp, height = 14.dp)
+                )
+            } else {
+                Icon(
+                    painter = painterResource(R.drawable.ic_headphones_16),
+                    contentDescription = null,
+                    tint = SparkPalette.OnPageDim,
+                    modifier = Modifier.size(20.dp)
+                )
+            }
+        }
+
+        // Why this? (Info)
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier
+                .size(48.dp)
+                .clip(SparkShapes.pill)
+                .sparkPress(
+                    onClick = onInfo,
+                    shape = SparkShapes.pill,
+                    role = Role.Button,
+                    contentDescription = "About this card"
+                )
+        ) {
+            Icon(
+                imageVector = Icons.Outlined.Info,
+                contentDescription = null,
+                tint = SparkPalette.Muted,
+                modifier = Modifier.size(20.dp)
+            )
+        }
+    }
+}
+
+@Composable
+private fun DoubleTapSparkBloom(
+    origin: Offset,
+    progress: Float
+) {
+    val alpha = (1f - progress).coerceIn(0f, 1f)
+    val ringScale = 0.4f + progress * 1.4f
+    val starScale = 0.7f + progress * 0.75f
+
+    Box(modifier = Modifier.fillMaxSize()) {
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            val center = origin
+            val ringRadius = 34.dp.toPx() * ringScale
+            drawCircle(
+                color = SparkPalette.Amber.copy(alpha = alpha * 0.75f),
+                radius = ringRadius,
+                center = center,
+                style = Stroke(width = 1.6.dp.toPx())
+            )
+            // 4 tiny sparks radiating outward on diagonals
+            val sparkDistance = 24.dp.toPx() + 30.dp.toPx() * progress
+            val sparkRadius = 2.6.dp.toPx() * (1f - progress * 0.5f)
+            for (i in 0 until 4) {
+                val angle = (Math.PI / 4.0) + i * (Math.PI / 2.0)
+                val sx = center.x + (sparkDistance * cos(angle)).toFloat()
+                val sy = center.y + (sparkDistance * sin(angle)).toFloat()
+                drawCircle(
+                    color = SparkPalette.Amber.copy(alpha = alpha),
+                    radius = sparkRadius,
+                    center = Offset(sx, sy)
+                )
+            }
+        }
+
+        SparkStarGlyph(
+            color = SparkPalette.Amber.copy(alpha = alpha),
+            modifier = Modifier
+                .offset {
+                    val halfPx = 24.dp.roundToPx()
+                    IntOffset(
+                        x = (origin.x.roundToInt() - halfPx),
+                        y = (origin.y.roundToInt() - halfPx - (progress * 26.dp.toPx()).roundToInt())
+                    )
+                }
+                .size(48.dp)
+                .graphicsLayer {
+                    scaleX = starScale
+                    scaleY = starScale
+                }
+        )
+    }
+}
+
+@Composable
+private fun WhyThisCardSheetContent(
+    card: Card,
+    counter: String,
+    bookTitle: String,
+    bookAuthor: String,
+    onClose: () -> Unit
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(start = 22.dp, end = 22.dp, bottom = 28.dp)
+    ) {
+        Text(
+            text = "WHY YOU'RE SEEING THIS",
+            style = SparkType.kicker,
+            color = SparkPalette.Amber
+        )
+        Spacer(Modifier.height(6.dp))
+        Text(
+            text = "About this card",
+            style = SparkType.cardTitle,
+            color = SparkPalette.OnPage
+        )
+        Spacer(Modifier.height(12.dp))
+
+        // Grounded vs AI chip
+        Box(
+            modifier = Modifier
+                .clip(SparkShapes.notchedTag)
+                .background(
+                    if (card.grounded) SparkPalette.TealContainer
+                    else SparkPalette.AmberContainer
+                )
+                .padding(horizontal = 12.dp, vertical = 6.dp)
+        ) {
+            Text(
+                text = if (card.grounded) {
+                    "Grounded in source text ✓"
+                } else {
+                    "AI-written, unverified — treat as a lead, not a fact"
+                },
+                style = SparkType.compactMeta,
+                color = if (card.grounded) SparkPalette.OnTealContainer else SparkPalette.OnAmberContainer
+            )
+        }
+
+        Spacer(Modifier.height(14.dp))
+
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            shape = SparkShapes.slab,
+            color = SparkPalette.Raise1,
+            border = BorderStroke(1.dp, SparkPalette.Line)
+        ) {
+            Column(modifier = Modifier.padding(14.dp)) {
+                Text(
+                    text = "Card $counter · ${card.type.badgeLabel()} · ${card.topic}",
+                    style = SparkType.meta,
+                    color = SparkPalette.OnPage
+                )
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    text = if (bookAuthor.isNotBlank()) "Book: $bookTitle — $bookAuthor" else "Source: ${card.source}",
+                    style = SparkType.meta,
+                    color = SparkPalette.OnPageDim
+                )
+                if (bookAuthor.isNotBlank() && card.source.isNotBlank()) {
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        text = "Origin: ${card.source}",
+                        style = SparkType.compactMeta,
+                        color = SparkPalette.Muted
+                    )
+                }
+            }
+        }
+
+        Spacer(Modifier.height(12.dp))
+
+        Text(
+            text = "Picked for this finite deck because ${card.topic.lowercase()} matches your mix of spaced-repetition reminders, topic interests, and unseen cards.",
+            style = SparkType.body,
+            fontSize = 14.sp,
+            lineHeight = 20.sp,
+            color = SparkPalette.OnPageDim
+        )
+
+        Spacer(Modifier.height(18.dp))
+
+        Button(
+            onClick = onClose,
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 48.dp),
+            shape = SparkShapes.pill,
+            colors = ButtonDefaults.buttonColors(
+                containerColor = SparkPalette.Raise3,
+                contentColor = SparkPalette.OnPage
+            )
+        ) {
+            Text("Close", style = SparkType.meta, fontWeight = FontWeight.SemiBold)
+        }
+    }
+}
+
+private data class AudioPlaybackMeta(
+    val url: String? = null,
+    val playing: Boolean = false,
+    val buffering: Boolean = false,
+    val failed: Boolean = false,
+    val durationMs: Long = 0L
+)
+
 /**
- * Pinned Audio Section:
- * 1. 51-bar waveform with drag/tap scrubbing
- * 2. Left and right timestamps
- * 3. 5-button control row: Save, Rewind 15, Center 60dp Play/Pause with spinner, Forward 15, Like
+ * Audio playback block with zero-recomposition position updates for the outer card.
  */
 @Composable
 private fun AudioPlayerSection(
     card: Card,
     player: AudioPlayerBox?,
-    saved: Boolean,
-    liked: Boolean,
-    onToggleSave: () -> Unit,
-    onToggleLike: () -> Unit
+    atmosphere: CardAtmosphere
 ) {
     val url = card.audioUrl ?: return
     val playerBox = player ?: return
-    val ui by playerBox.state.collectAsStateWithLifecycle()
+    val haptics = rememberSparkHaptics()
+
+    val meta by remember(playerBox) {
+        playerBox.state
+            .map { AudioPlaybackMeta(it.url, it.playing, it.buffering, it.failed, it.durationMs) }
+            .distinctUntilChanged()
+    }.collectAsStateWithLifecycle(initialValue = AudioPlaybackMeta())
 
     val resolvedUrl = remember(url) {
         if (url.startsWith("http://") || url.startsWith("https://")) url
         else "${BuildConfig.API_BASE_URL.removeSuffix("/")}/${url.removePrefix("/")}"
     }
 
-    val isThis = ui.url == url || ui.url == resolvedUrl
-    val isFailed = isThis && ui.failed
-    val playing = isThis && ui.playing && !isFailed
-    val isBuffering = isThis && ui.buffering && !isFailed
-    val durationMs = if (isThis && ui.durationMs > 0) ui.durationMs
+    val isThis = meta.url == url || meta.url == resolvedUrl
+    val isFailed = isThis && meta.failed
+    val playing = isThis && meta.playing && !isFailed
+    val isBuffering = isThis && meta.buffering && !isFailed
+    val durationMs = if (isThis && meta.durationMs > 0) meta.durationMs
     else (card.durationLabel?.let { parseMinSecDuration(it) } ?: 46_000L)
-    val positionMs = if (isThis) ui.positionMs else 0L
 
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(top = 10.dp)
+            .padding(top = 6.dp)
     ) {
-        // 51-bar Waveform Scrubber
-        AudioWaveformScrubber(
-            durationMs = durationMs,
-            positionMs = positionMs,
-            onSeek = { targetMs -> playerBox.seekTo(targetMs) }
+        // Leaf position collector: outer card does NOT recompose on 250ms ticks.
+        AudioWaveformWithTimestamps(
+            playerBox = playerBox,
+            isThis = isThis,
+            isPlaying = playing,
+            durationMs = durationMs
         )
 
-        // Timestamps: left position, right duration (12sp, #A3A29B)
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(top = 2.dp),
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            Text(
-                text = formatMinSec(positionMs),
-                fontSize = 12.sp,
-                fontWeight = FontWeight.Medium,
-                color = MutedText
-            )
-            Text(
-                text = formatMinSec(durationMs),
-                fontSize = 12.sp,
-                fontWeight = FontWeight.Medium,
-                color = MutedText
-            )
-        }
+        Spacer(Modifier.height(6.dp))
 
-        Spacer(Modifier.height(8.dp))
-
-        // Controls Row: Save (44dp) | Rewind 15 (44dp) | Play 60dp | Forward 15 (44dp) | Like (44dp)
+        // Transport Controls Row: -15s | Play/Pause (48dp+) | +15s
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
+            horizontalArrangement = Arrangement.spacedBy(24.dp, Alignment.CenterHorizontally),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            // Save Bookmark Button
-            SaveBookmarkButton(saved = saved, onClick = onToggleSave)
-
-            // Rewind 15s Button
-            Rewind15Button(onClick = {
-                val newPos = (positionMs - 15_000L).coerceAtLeast(0L)
-                playerBox.seekTo(newPos)
-            })
-
-            // Center 60dp Play/Pause Button with double-ring and buffering spinner
-            CenterPlayButton(
-                isPlaying = playing,
-                isBuffering = isBuffering,
-                onPlayPause = {
-                    if (isThis && !isFailed) {
-                        playerBox.toggle()
-                    } else {
-                        playerBox.playUrl(url, card.title)
-                    }
+            Seek15Button(
+                forward = false,
+                onClick = {
+                    val cur = if (isThis) playerBox.state.value.positionMs else 0L
+                    playerBox.seekTo((cur - 15_000L).coerceAtLeast(0L))
                 }
             )
 
-            // Forward 15s Button
-            Forward15Button(onClick = {
-                val newPos = (positionMs + 15_000L).coerceAtMost(durationMs)
-                playerBox.seekTo(newPos)
-            })
+            Box(
+                modifier = Modifier
+                    .size(56.dp)
+                    .drawBehind {
+                        drawCircle(
+                            color = atmosphere.accent.copy(alpha = 0.4f),
+                            radius = 27.dp.toPx(),
+                            style = Stroke(width = 1.5.dp.toPx())
+                        )
+                    },
+                contentAlignment = Alignment.Center
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(48.dp)
+                        .clip(CircleShape)
+                        .background(SparkPalette.Amber)
+                        .sparkPress(
+                            onClick = {
+                                haptics.tick()
+                                if (isThis && !isFailed) {
+                                    playerBox.toggle()
+                                } else {
+                                    playerBox.playUrl(url, card.title)
+                                }
+                            },
+                            shape = CircleShape,
+                            role = Role.Button,
+                            contentDescription = if (playing) "Pause audio" else "Play audio"
+                        ),
+                    contentAlignment = Alignment.Center
+                ) {
+                    if (isBuffering) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(22.dp),
+                            color = SparkPalette.OnAmber,
+                            strokeWidth = 2.4.dp
+                        )
+                    } else {
+                        MorphingPlayPauseGlyph(
+                            isPlaying = playing,
+                            color = SparkPalette.OnAmber,
+                            modifier = Modifier.size(22.dp)
+                        )
+                    }
+                }
+            }
 
-            // Like Heart Button
-            LikeHeartButton(liked = liked, onClick = onToggleLike)
+            Seek15Button(
+                forward = true,
+                onClick = {
+                    val cur = if (isThis) playerBox.state.value.positionMs else 0L
+                    playerBox.seekTo((cur + 15_000L).coerceAtMost(durationMs))
+                }
+            )
         }
     }
 }
 
+@Composable
+private fun AudioWaveformWithTimestamps(
+    playerBox: AudioPlayerBox,
+    isThis: Boolean,
+    isPlaying: Boolean,
+    durationMs: Long
+) {
+    val positionMs by remember(playerBox, isThis) {
+        playerBox.state
+            .map { if (isThis) it.positionMs else 0L }
+            .distinctUntilChanged()
+    }.collectAsStateWithLifecycle(initialValue = 0L)
+
+    AudioWaveformScrubber(
+        durationMs = durationMs,
+        positionProvider = { positionMs },
+        isPlaying = isPlaying,
+        onSeek = { targetMs -> playerBox.seekTo(targetMs) }
+    )
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 2.dp),
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
+        Text(
+            text = formatMinSec(positionMs),
+            style = SparkType.compactMeta.tabular(),
+            color = SparkPalette.Muted
+        )
+        Text(
+            text = formatMinSec(durationMs),
+            style = SparkType.compactMeta.tabular(),
+            color = SparkPalette.Muted
+        )
+    }
+}
+
 /**
- * 51-bar waveform with exact SVG coordinates from Main.dc.html.
- * Interactive: tap or drag across the waveform to scrub audio.
+ * 51-bar interactive waveform reading [positionProvider] inside draw scope.
  */
 @Composable
 private fun AudioWaveformScrubber(
     durationMs: Long,
-    positionMs: Long,
+    positionProvider: () -> Long,
+    isPlaying: Boolean,
     onSeek: (Long) -> Unit
 ) {
-    val haptics = LocalHapticFeedback.current
-    val progressFraction = remember(positionMs, durationMs) {
-        if (durationMs > 0) (positionMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f) else 0f
+    val haptics = rememberSparkHaptics()
+    val pulseState = if (isPlaying) {
+        val infiniteTransition = rememberInfiniteTransition(label = "waveformPulse")
+        infiniteTransition.animateFloat(
+            initialValue = 0.85f,
+            targetValue = 1.15f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 560, easing = FastOutSlowInEasing),
+                repeatMode = RepeatMode.Reverse
+            ),
+            label = "waveformPlayheadPulse"
+        )
+    } else {
+        remember { mutableFloatStateOf(1f) }
     }
 
     Canvas(
         modifier = Modifier
             .fillMaxWidth()
-            .height(44.dp)
+            .height(42.dp)
             .pointerInput(durationMs) {
                 detectTapGestures { offset ->
                     val fraction = (offset.x / size.width).coerceIn(0f, 1f)
-                    haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                    haptics.tick()
                     onSeek((fraction * durationMs).toLong())
                 }
             }
@@ -938,42 +2477,45 @@ private fun AudioWaveformScrubber(
                 }
             }
     ) {
+        val posMs = positionProvider()
+        val pulsePhase = pulseState.value
+        val progressFraction = if (durationMs > 0) (posMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f) else 0f
         val scaleX = size.width / 308f
         val scaleY = size.height / 44f
         val currentProgressX = progressFraction * size.width
         val strokeWidthPx = 3f * scaleX
+        val unplayedColor = SparkPalette.Outline.copy(alpha = 0.55f)
 
-        // Draw 51 waveform bars
         for (bar in WAVEFORM_BARS) {
             val barX = bar.first * scaleX
-            val barY1 = bar.second * scaleY
-            val barY2 = bar.third * scaleY
+            val distFromHead = kotlin.math.abs(barX - currentProgressX)
+            val reactiveScale = if (isPlaying && distFromHead < 16.dp.toPx()) pulsePhase else 1f
+            val midY = (bar.second + bar.third) * 0.5f * scaleY
+            val halfH = ((bar.third - bar.second) * 0.5f * scaleY) * reactiveScale
             val isPlayed = barX <= currentProgressX
-            val barColor = if (isPlayed) GoldAccent else WaveformUnplayed
 
             drawLine(
-                color = barColor,
-                start = Offset(barX, barY1),
-                end = Offset(barX, barY2),
+                color = if (isPlayed) SparkPalette.Amber else unplayedColor,
+                start = Offset(barX, (midY - halfH).coerceAtLeast(2f)),
+                end = Offset(barX, (midY + halfH).coerceAtMost(size.height - 2f)),
                 strokeWidth = strokeWidthPx,
                 cap = StrokeCap.Round
             )
         }
 
-        // Draw scrubber circle at current progress: radius 6.5dp, fill #F2B632, stroke 2.5dp #1A1A18
-        val scrubberRadius = 6.5.dp.toPx()
-        val scrubberBorderWidth = 2.5.dp.toPx()
+        val scrubberRadius = 6.dp.toPx()
+        val scrubberBorderWidth = 2.dp.toPx()
         val scrubberCenter = Offset(
             x = currentProgressX.coerceIn(scrubberRadius, size.width - scrubberRadius),
             y = size.height / 2f
         )
         drawCircle(
-            color = GoldAccent,
+            color = SparkPalette.Amber,
             radius = scrubberRadius,
             center = scrubberCenter
         )
         drawCircle(
-            color = CardBackground,
+            color = SparkPalette.Page,
             radius = scrubberRadius,
             center = scrubberCenter,
             style = Stroke(width = scrubberBorderWidth)
@@ -981,166 +2523,31 @@ private fun AudioWaveformScrubber(
     }
 }
 
-/**
- * Center 60dp Play/Pause Button:
- * background #F2B632, box-shadow: 0 0 0 4px #1A1A18, 0 0 0 6px #F2B632.
- * Shows circular spinning indicator while buffering.
- */
 @Composable
-private fun CenterPlayButton(
-    isPlaying: Boolean,
-    isBuffering: Boolean,
-    onPlayPause: () -> Unit
+private fun Seek15Button(
+    forward: Boolean,
+    onClick: () -> Unit
 ) {
-    val haptics = LocalHapticFeedback.current
-
+    val haptics = rememberSparkHaptics()
     Box(
         modifier = Modifier
-            .size(68.dp)
-            .drawBehind {
-                // Outer ring: stroke 2dp, color #F2B632
-                drawCircle(
-                    color = GoldAccent,
-                    radius = 33.dp.toPx(),
-                    style = Stroke(width = 2.dp.toPx())
-                )
-                // Gap ring: stroke 4dp, color #1A1A18
-                drawCircle(
-                    color = CardBackground,
-                    radius = 31.dp.toPx(),
-                    style = Stroke(width = 4.dp.toPx())
-                )
-            },
-        contentAlignment = Alignment.Center
-    ) {
-        Box(
-            modifier = Modifier
-                .size(60.dp)
-                .clip(CircleShape)
-                .background(GoldAccent)
-                .clickable(
-                    interactionSource = remember { MutableInteractionSource() },
-                    indication = null
-                ) {
-                    haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
-                    onPlayPause()
+            .size(48.dp)
+            .clip(SparkShapes.pill)
+            .sparkPress(
+                onClick = {
+                    haptics.tick()
+                    onClick()
                 },
-            contentAlignment = Alignment.Center
-        ) {
-            if (isBuffering) {
-                CircularProgressIndicator(
-                    modifier = Modifier.size(24.dp),
-                    color = CardBackground,
-                    strokeWidth = 2.5.dp
-                )
-            } else if (isPlaying) {
-                // Pause icon: two vertical bars
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(4.5.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .width(4.5.dp)
-                            .height(18.dp)
-                            .clip(RoundedCornerShape(1.5.dp))
-                            .background(CardBackground)
-                    )
-                    Box(
-                        modifier = Modifier
-                            .width(4.5.dp)
-                            .height(18.dp)
-                            .clip(RoundedCornerShape(1.5.dp))
-                            .background(CardBackground)
-                    )
-                }
-            } else {
-                // Play triangle icon (SVG M7 4.5v13l11-6.5z)
-                Canvas(modifier = Modifier.size(22.dp)) {
-                    val scale = size.width / 22f
-                    val path = Path().apply {
-                        moveTo(7f * scale, 4.5f * scale)
-                        lineTo(7f * scale, 17.5f * scale)
-                        lineTo(18f * scale, 11f * scale)
-                        close()
-                    }
-                    drawPath(path, color = CardBackground)
-                }
-            }
-        }
-    }
-}
-
-/** Rewind 15s Button (44×44dp): Circular counter-clockwise arrow with "15" in center */
-@Composable
-private fun Rewind15Button(onClick: () -> Unit) {
-    val haptics = LocalHapticFeedback.current
-
-    Box(
-        modifier = Modifier
-            .size(44.dp)
-            .clickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = null
-            ) {
-                haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
-                onClick()
-            },
-        contentAlignment = Alignment.Center
-    ) {
-        Canvas(modifier = Modifier.size(28.dp)) {
-            val scale = size.width / 24f
-            val path = Path().apply {
-                moveTo(5.5f * scale, 3.5f * scale)
-                lineTo(5.5f * scale, 8f * scale)
-                lineTo(10f * scale, 8f * scale)
-            }
-            drawPath(
-                path = path,
-                color = IvoryText,
-                style = Stroke(width = 1.7.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
-            )
-            drawArc(
-                color = IvoryText,
-                startAngle = 180f,
-                sweepAngle = 310f,
-                useCenter = false,
-                topLeft = Offset(4f * scale, 4f * scale),
-                size = Size(16f * scale, 16f * scale),
-                style = Stroke(width = 1.7.dp.toPx(), cap = StrokeCap.Round)
-            )
-        }
-        Text(
-            text = "15",
-            fontSize = 8.5.sp,
-            fontWeight = FontWeight.Bold,
-            color = IvoryText,
-            modifier = Modifier.offset(y = 1.dp)
-        )
-    }
-}
-
-/** Forward 15s Button (44×44dp): Circular clockwise arrow with "15" in center */
-@Composable
-private fun Forward15Button(onClick: () -> Unit) {
-    val haptics = LocalHapticFeedback.current
-
-    Box(
-        modifier = Modifier
-            .size(44.dp)
-            .clickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = null
-            ) {
-                haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
-                onClick()
-            },
+                shape = SparkShapes.pill,
+                role = Role.Button,
+                contentDescription = if (forward) "Forward 15 seconds" else "Rewind 15 seconds"
+            ),
         contentAlignment = Alignment.Center
     ) {
         Canvas(
             modifier = Modifier
-                .size(28.dp)
-                .graphicsLayer { scaleX = -1f }
+                .size(26.dp)
+                .graphicsLayer { scaleX = if (forward) -1f else 1f }
         ) {
             val scale = size.width / 24f
             val path = Path().apply {
@@ -1150,11 +2557,11 @@ private fun Forward15Button(onClick: () -> Unit) {
             }
             drawPath(
                 path = path,
-                color = IvoryText,
+                color = SparkPalette.OnPage,
                 style = Stroke(width = 1.7.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
             )
             drawArc(
-                color = IvoryText,
+                color = SparkPalette.OnPage,
                 startAngle = 180f,
                 sweepAngle = 310f,
                 useCenter = false,
@@ -1167,101 +2574,121 @@ private fun Forward15Button(onClick: () -> Unit) {
             text = "15",
             fontSize = 8.5.sp,
             fontWeight = FontWeight.Bold,
-            color = IvoryText,
+            color = SparkPalette.OnPage,
             modifier = Modifier.offset(y = 1.dp)
         )
     }
 }
 
-/** Bookmark / Save Button (44×44dp, vector path M7 4h10v16l-5-3.5L7 20z) */
 @Composable
-private fun SaveBookmarkButton(
-    saved: Boolean,
-    onClick: () -> Unit
-) {
-    val haptics = LocalHapticFeedback.current
-
-    Box(
-        modifier = Modifier
-            .size(44.dp)
-            .clickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = null
-            ) {
-                haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
-                onClick()
-            },
-        contentAlignment = Alignment.Center
-    ) {
-        Canvas(modifier = Modifier.size(24.dp)) {
-            val scale = size.width / 24f
-            val path = Path().apply {
-                moveTo(7f * scale, 4f * scale)
-                lineTo(17f * scale, 4f * scale)
-                lineTo(17f * scale, 20f * scale)
-                lineTo(12f * scale, 16.5f * scale)
-                lineTo(7f * scale, 20f * scale)
-                close()
-            }
-            if (saved) {
-                drawPath(path, color = GoldAccent)
-            } else {
-                drawPath(
-                    path = path,
-                    color = IvoryText,
-                    style = Stroke(width = 1.8.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
-                )
-            }
+private fun BookmarkGlyph(filled: Boolean, tint: Color) {
+    Canvas(modifier = Modifier.size(21.dp)) {
+        val scale = size.width / 24f
+        val path = Path().apply {
+            moveTo(7f * scale, 4f * scale)
+            lineTo(17f * scale, 4f * scale)
+            lineTo(17f * scale, 20f * scale)
+            lineTo(12f * scale, 16.5f * scale)
+            lineTo(7f * scale, 20f * scale)
+            close()
+        }
+        if (filled) {
+            drawPath(path, color = tint)
+        } else {
+            drawPath(
+                path = path,
+                color = tint,
+                style = Stroke(width = 1.9.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
+            )
         }
     }
 }
 
-/** Like Heart Button (44×44dp) */
 @Composable
-private fun LikeHeartButton(
-    liked: Boolean,
-    onClick: () -> Unit
-) {
-    val haptics = LocalHapticFeedback.current
-
-    Box(
-        modifier = Modifier
-            .size(44.dp)
-            .clickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = null
-            ) {
-                haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
-                onClick()
-            },
-        contentAlignment = Alignment.Center
-    ) {
-        Canvas(modifier = Modifier.size(24.dp)) {
-            val scale = size.width / 24f
-            val path = Path().apply {
-                moveTo(12f * scale, 21.35f * scale)
-                cubicTo(11.45f * scale, 20.85f * scale, 2f * scale, 12.28f * scale, 2f * scale, 7.5f * scale)
-                cubicTo(2f * scale, 4.42f * scale, 4.42f * scale, 2f * scale, 7.5f * scale, 2f * scale)
-                cubicTo(9.24f * scale, 2f * scale, 10.91f * scale, 2.81f * scale, 12f * scale, 4.09f * scale)
-                cubicTo(13.09f * scale, 2.81f * scale, 14.76f * scale, 2f * scale, 16.5f * scale, 2f * scale)
-                cubicTo(19.58f * scale, 2f * scale, 22f * scale, 4.42f * scale, 22f * scale, 7.5f * scale)
-                cubicTo(22f * scale, 12.28f * scale, 12.55f * scale, 20.85f * scale, 12f * scale, 21.35f * scale)
-                close()
-            }
-            if (liked) {
-                drawPath(path, color = GoldAccent)
-            } else {
-                drawPath(
-                    path = path,
-                    color = IvoryText,
-                    style = Stroke(width = 1.8.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
-                )
-            }
+private fun HeartGlyph(filled: Boolean, tint: Color) {
+    Canvas(modifier = Modifier.size(21.dp)) {
+        val scale = size.width / 24f
+        val path = Path().apply {
+            moveTo(12f * scale, 21.35f * scale)
+            cubicTo(11.45f * scale, 20.85f * scale, 2f * scale, 12.28f * scale, 2f * scale, 7.5f * scale)
+            cubicTo(2f * scale, 4.42f * scale, 4.42f * scale, 2f * scale, 7.5f * scale, 2f * scale)
+            cubicTo(9.24f * scale, 2f * scale, 10.91f * scale, 2.81f * scale, 12f * scale, 4.09f * scale)
+            cubicTo(13.09f * scale, 2.81f * scale, 14.76f * scale, 2f * scale, 16.5f * scale, 2f * scale)
+            cubicTo(19.58f * scale, 2f * scale, 22f * scale, 4.42f * scale, 22f * scale, 7.5f * scale)
+            cubicTo(22f * scale, 12.28f * scale, 12.55f * scale, 20.85f * scale, 12f * scale, 21.35f * scale)
+            close()
+        }
+        if (filled) {
+            drawPath(path, color = tint)
+        } else {
+            drawPath(
+                path = path,
+                color = tint,
+                style = Stroke(width = 1.9.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
+            )
         }
     }
 }
 
-/** Parses duration label like "0:46" or "3:15" into milliseconds */
+private fun CardType.badgeLabel(): String = when (this) {
+    CardType.BOOK_IDEA -> "BOOK IDEA"
+    CardType.SUMMARY -> "SUMMARY"
+    CardType.QUOTE -> "QUOTE"
+    CardType.CONCEPT -> "CONCEPT"
+    CardType.CHALLENGE -> "CHALLENGE"
+    CardType.QUIZ -> "QUIZ"
+    CardType.AUDIO -> "AUDIO"
+}
+
+private fun formatCardAnnotatedString(raw: String, accentColor: Color): AnnotatedString {
+    val normalized = raw
+        .replace(Regex("^#{1,6}\\s*[^\n\r]*", RegexOption.MULTILINE), "")
+        .replace(Regex("!\\[([^\\]]*)\\]\\([^)]+\\)"), "$1")
+        .replace(Regex("\\[([^\\]]+)\\]\\([^)]+\\)"), "$1")
+        .replace(Regex("^[-*]\\s+", RegexOption.MULTILINE), "• ")
+        .replace(Regex("\n{3,}"), "\n\n")
+        .trim()
+    if (normalized.isEmpty()) return AnnotatedString("")
+
+    val tokenPattern = Regex("(\\*\\*[^*]+\\*\\*|__[^_]+__|\\*[^*]+\\*|`[^`]+`)")
+    return buildAnnotatedString {
+        var cursor = 0
+        for (match in tokenPattern.findAll(normalized)) {
+            if (match.range.first > cursor) {
+                append(normalized.substring(cursor, match.range.first))
+            }
+            val token = match.value
+            when {
+                token.startsWith("**") && token.endsWith("**") && token.length > 4 -> {
+                    withStyle(SpanStyle(fontWeight = FontWeight.SemiBold, color = SparkPalette.OnPage)) {
+                        append(token.substring(2, token.length - 2))
+                    }
+                }
+                token.startsWith("__") && token.endsWith("__") && token.length > 4 -> {
+                    withStyle(SpanStyle(fontWeight = FontWeight.SemiBold, color = SparkPalette.OnPage)) {
+                        append(token.substring(2, token.length - 2))
+                    }
+                }
+                token.startsWith("*") && token.endsWith("*") && token.length > 2 -> {
+                    withStyle(SpanStyle(fontStyle = FontStyle.Italic, color = SparkPalette.OnPage)) {
+                        append(token.substring(1, token.length - 1))
+                    }
+                }
+                token.startsWith("`") && token.endsWith("`") && token.length > 2 -> {
+                    withStyle(SpanStyle(fontFamily = FontFamily.Monospace, color = accentColor)) {
+                        append(token.substring(1, token.length - 1))
+                    }
+                }
+                else -> append(token)
+            }
+            cursor = match.range.last + 1
+        }
+        if (cursor < normalized.length) {
+            append(normalized.substring(cursor))
+        }
+    }
+}
+
 private fun parseMinSecDuration(label: String): Long {
     val clean = label.replace(Regex("[^0-9:]"), "")
     val parts = clean.split(":")

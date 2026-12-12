@@ -212,6 +212,11 @@ dependencies {
 // (ranking/SRS/queue/settings) while the UI layer keeps growing.
 kover {
     reports {
+        filters {
+            excludes {
+                annotatedBy("androidx.compose.runtime.Composable")
+            }
+        }
         verify {
             rule {
                 minBound(12)

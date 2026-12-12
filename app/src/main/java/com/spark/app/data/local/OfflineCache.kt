@@ -130,7 +130,7 @@ class OfflineCache(context: Context) : ItemCache, PendingEventStore {
     }
 
     private companion object {
-        const val CACHE_CAP = 50
+        const val CACHE_CAP = 250
         const val CLIENT_EVENT_ID_KEY = "clientEventId"
         const val ITEM_ID_KEY = "itemId"
         const val SAVED_KEY = "saved"

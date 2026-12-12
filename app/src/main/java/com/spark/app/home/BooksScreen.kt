@@ -1,24 +1,30 @@
 package com.spark.app.home
 
+import android.graphics.Color as AndroidColor
+import android.os.Build
 import androidx.activity.compose.BackHandler
-
-import android.widget.Toast
+import androidx.activity.compose.PredictiveBackHandler
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.spring
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.rememberDraggableState
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -26,107 +32,114 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.AccountCircle
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.MoreVert
-import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.outlined.FavoriteBorder
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.spark.app.audio.MiniAudioPlayer
-import com.spark.app.audio.extractDominantColor
-import com.spark.app.audio.generateFallbackColor
-import androidx.compose.animation.animateColorAsState
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.platform.LocalConfiguration
-import androidx.compose.ui.platform.LocalDensity
-import coil.imageLoader
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.zIndex
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
+import coil.imageLoader
+import coil.request.CachePolicy
 import coil.request.ImageRequest
 import com.spark.app.R
 import com.spark.app.audio.AudioPlayerBox
+import com.spark.app.audio.MiniAudioPlayer
+import com.spark.app.audio.PlaylistItem
+import com.spark.app.audio.extractDominantColor
+import com.spark.app.audio.generateFallbackColor
 import com.spark.app.data.remote.BookChapterDto
 import com.spark.app.data.remote.BookDto
 import com.spark.app.ui.EmptyState
 import com.spark.app.ui.ErrorState
 import com.spark.app.ui.LoadingState
 import com.spark.app.ui.OfflineConnectivityButton
+import com.spark.app.ui.theme.CoverTier
+import com.spark.app.ui.theme.EmptyDeckIllustration
+import com.spark.app.ui.theme.EqualizerBars
+import com.spark.app.ui.theme.MorphingPlayPauseGlyph
+import com.spark.app.ui.theme.OrnamentalDivider
+import com.spark.app.ui.theme.ProceduralBookCover
+import com.spark.app.ui.theme.SparkFont
+import com.spark.app.ui.theme.SparkMotion
+import com.spark.app.ui.theme.SparkPalette
+import com.spark.app.ui.theme.SparkShapes
 import com.spark.app.ui.theme.SparkSpacing
 import com.spark.app.ui.theme.SparkType
+import com.spark.app.ui.theme.rememberSparkHaptics
+import com.spark.app.ui.theme.sparkPress
+import com.spark.app.ui.theme.tabular
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.util.Locale
 
-private val Page = Color(0xFF121110)
-private val Paper = Color(0xFFECE6E0)
-private val PaperDeep = Color(0xFF242220)
-private val CardBg = Color(0xFF1A1817)
-private val ReadingSurface = Color(0xFF211B15)
-private val Ink = Color(0xFFECE6E0)
-private val InkSoft = Color(0xFFCFC7BE)
-private val Line = Color(0xFF383431)
-private val Ember = Color(0xFFFFB454)
-private val Forest = Color(0xFF214A36)
-private val SageSoft = Color(0xFF1E4F42)
-private val SageAccent = Color(0xFFA6D8C4)
-
-private val Display = FontFamily.Serif
+private val BookFilters = listOf("All", "Editor's Choice", "Audio", "Philosophy", "Self-Growth", "Stories")
 
 @Composable
 fun BooksScreen(
@@ -142,38 +155,105 @@ fun BooksScreen(
     bottomClearance: Dp = 100.dp
 ) {
     var selectedBook by remember { mutableStateOf<BookDto?>(null) }
+    var lastSelectedBook by remember { mutableStateOf<BookDto?>(null) }
+    if (selectedBook != null) {
+        lastSelectedBook = selectedBook
+    }
     var selectedFilter by rememberSaveable { mutableStateOf("All") }
+    var rootBounds by remember { mutableStateOf<Rect?>(null) }
+    var tappedCardBounds by remember { mutableStateOf<Rect?>(null) }
 
-    Box(modifier = Modifier.fillMaxSize().background(Page)) {
+    val morphOrigin = remember(tappedCardBounds, rootBounds) {
+        val card = tappedCardBounds
+        val root = rootBounds
+        if (card != null && root != null && root.width > 0f && root.height > 0f) {
+            TransformOrigin(
+                pivotFractionX = ((card.center.x - root.left) / root.width).coerceIn(0.12f, 0.88f),
+                pivotFractionY = ((card.center.y - root.top) / root.height).coerceIn(0.12f, 0.88f),
+            )
+        } else {
+            TransformOrigin(0.5f, 0.35f)
+        }
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(SparkPalette.Page)
+            .onGloballyPositioned { coords ->
+                rootBounds = coords.boundsInRoot()
+            }
+    ) {
         when (state) {
             is BooksUiState.Loading -> {
-                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    LoadingState("Loading curated library…")
-                }
-            }
-            is BooksUiState.Error -> {
-                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    ErrorState(
-                        text = state.message,
-                        onRetry = onRetry
+                Column(modifier = Modifier.fillMaxSize()) {
+                    BooksHeader(
+                        offline = offline,
+                        onRetryConnection = onRetryConnection,
+                        onOpenMe = onOpenMe
                     )
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxWidth(),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        LoadingState("Loading curated library…")
+                    }
                 }
             }
+
+            is BooksUiState.Error -> {
+                Column(modifier = Modifier.fillMaxSize()) {
+                    BooksHeader(
+                        offline = offline,
+                        onRetryConnection = onRetryConnection,
+                        onOpenMe = onOpenMe
+                    )
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxWidth(),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        ErrorState(
+                            text = state.message,
+                            onRetry = onRetry
+                        )
+                    }
+                }
+            }
+
             is BooksUiState.Content -> {
                 if (state.books.isEmpty()) {
-                    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                        EmptyState(
-                            text = "No books in library yet.",
-                            actionLabel = "Retry",
-                            onAction = onRetry
+                    Column(modifier = Modifier.fillMaxSize()) {
+                        BooksHeader(
+                            offline = offline,
+                            onRetryConnection = onRetryConnection,
+                            onOpenMe = onOpenMe
                         )
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxWidth(),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            EmptyState(
+                                text = "No books in library yet.",
+                                actionLabel = "Retry",
+                                onAction = onRetry
+                            )
+                        }
                     }
                 } else {
                     BooksContent(
-                        books = state.books,
+                        content = state,
                         selectedFilter = selectedFilter,
                         onSelectFilter = { selectedFilter = it },
-                        onSelectBook = { selectedBook = it },
+                        onSelectBook = { book, bounds ->
+                            tappedCardBounds = bounds
+                            selectedBook = book
+                        },
                         offline = offline,
                         onRetryConnection = onRetryConnection,
                         bottomClearance = bottomClearance,
@@ -183,126 +263,65 @@ fun BooksScreen(
             }
         }
 
-        // Book Detail Modal Sheet (opens on tapping any book card)
-        selectedBook?.let { book ->
-            BookDetailDialog(
-                book = book,
-                onDismiss = { selectedBook = null },
-                onOpenReels = {
-                    selectedBook = null
-                    onOpenReels()
-                },
-                onOpenChapterInReels = { chapterId ->
-                    selectedBook = null
-                    onOpenChapterInReels(chapterId)
-                },
-                player = player,
-                onOpenAudioPlayer = onOpenAudioPlayer
-            )
+        AnimatedVisibility(
+            visible = selectedBook != null,
+            modifier = Modifier
+                .fillMaxSize()
+                .zIndex(50f),
+            enter = fadeIn(animationSpec = tween(SparkMotion.FadeInMs)) +
+                scaleIn(
+                    initialScale = 0.86f,
+                    transformOrigin = morphOrigin,
+                    animationSpec = SparkMotion.spatialEnter
+                ),
+            exit = fadeOut(animationSpec = tween(SparkMotion.FadeOutMs)) +
+                scaleOut(
+                    targetScale = 0.88f,
+                    transformOrigin = morphOrigin,
+                    animationSpec = tween(SparkMotion.FadeOutMs)
+                )
+        ) {
+            val book = lastSelectedBook
+            if (book != null) {
+                BookDetailOverlay(
+                    visible = selectedBook != null,
+                    book = book,
+                    onDismiss = { selectedBook = null },
+                    onOpenReels = {
+                        selectedBook = null
+                        onOpenReels()
+                    },
+                    onOpenChapterInReels = { chapterId ->
+                        selectedBook = null
+                        onOpenChapterInReels(chapterId)
+                    },
+                    player = player,
+                    onOpenAudioPlayer = onOpenAudioPlayer
+                )
+            }
         }
     }
 }
 
 @Composable
 private fun BooksContent(
-    books: List<BookDto>,
+    content: BooksUiState.Content,
     selectedFilter: String,
     onSelectFilter: (String) -> Unit,
-    onSelectBook: (BookDto) -> Unit,
+    onSelectBook: (BookDto, Rect?) -> Unit,
     offline: Boolean,
     onRetryConnection: () -> Unit,
     bottomClearance: Dp,
     onOpenMe: () -> Unit
 ) {
-    val filters = listOf("All", "Editor's Choice", "Audio", "Philosophy", "Self-Growth")
-
-    // Storytel-style categories
-    val editorsChoiceBooks = remember(books) {
-        val dynamicChoice = books.filter { it.isEditorsChoice }
-        val list = if (dynamicChoice.isNotEmpty()) {
-            dynamicChoice
-        } else {
-            books.filter { b ->
-                val titleLower = b.title.lowercase()
-                titleLower.contains("48 laws") ||
-                    titleLower.contains("human nature") ||
-                    titleLower.contains("art of war")
-            }
-        }
-        list.sortedBy { b ->
-            val t = b.title.lowercase()
-            when {
-                t.contains("48") -> 0
-                t.contains("human nature") -> 1
-                t.contains("art of war") -> 2
-                else -> 3
-            }
-        }
-    }
-    val audioBooks = remember(books) { books.filter { it.hasAudio } }
-    val philosophyBooks = remember(books) {
-        books.filter { b ->
-            val titleLower = b.title.lowercase()
-            val authorLower = b.author.lowercase()
-            b.category?.equals("Philosophy", ignoreCase = true) == true ||
-                titleLower.contains("what is life") ||
-                titleLower.contains("prince") ||
-                titleLower.contains("meditation") ||
-                titleLower.contains("epictetus") ||
-                titleLower.contains("enchiridion") ||
-                titleLower.contains("thinketh") ||
-                titleLower.contains("art of war") ||
-                titleLower.contains("atheist") ||
-                authorLower.contains("schrödinger") ||
-                authorLower.contains("schrodinger") ||
-                authorLower.contains("machiavelli") ||
-                authorLower.contains("aurelius") ||
-                authorLower.contains("allen") ||
-                authorLower.contains("bhagat") ||
-                authorLower.contains("sun tzu")
-        }
-    }
-    val growthBooks = remember(books) {
-        books.filter { b ->
-            val titleLower = b.title.lowercase()
-            val authorLower = b.author.lowercase()
-            b.category?.equals("Self-Growth", ignoreCase = true) == true ||
-                titleLower.contains("atomic") ||
-                titleLower.contains("rich") ||
-                titleLower.contains("hours") ||
-                titleLower.contains("franklin") ||
-                titleLower.contains("self help") ||
-                titleLower.contains("diamonds") ||
-                titleLower.contains("power") ||
-                titleLower.contains("48") ||
-                titleLower.contains("art of war") ||
-                authorLower.contains("clear") ||
-                authorLower.contains("wattles") ||
-                authorLower.contains("bennett") ||
-                authorLower.contains("smiles") ||
-                authorLower.contains("greene") ||
-                authorLower.contains("sun tzu")
-        }
-    }
-    val classicLiterature = remember(books) {
-        books.filter { b ->
-            val titleLower = b.title.lowercase()
-            b.category?.equals("Classics", ignoreCase = true) == true ||
-                titleLower.contains("pride") ||
-                titleLower.contains("frankenstein") ||
-                titleLower.contains("jane eyre") ||
-                titleLower.contains("moby")
-        }
-    }
-
-    val filteredList = remember(books, selectedFilter) {
+    val filteredList = remember(content, selectedFilter) {
         when (selectedFilter) {
-            "Editor's Choice" -> editorsChoiceBooks
-            "Audio" -> audioBooks
-            "Philosophy" -> philosophyBooks
-            "Self-Growth" -> growthBooks
-            "Classics" -> classicLiterature
-            else -> books
+            "Editor's Choice" -> content.editorsChoice
+            "Audio" -> content.audio
+            "Philosophy" -> content.philosophy
+            "Self-Growth" -> content.growth
+            "Stories" -> content.stories
+            else -> content.books
         }
     }
 
@@ -310,7 +329,6 @@ private fun BooksContent(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(bottom = bottomClearance + 24.dp)
     ) {
-        // Top Header
         item(key = "header", contentType = "header") {
             BooksHeader(
                 offline = offline,
@@ -319,20 +337,18 @@ private fun BooksContent(
             )
         }
 
-        // Filter Pills
         item(key = "filter_chips", contentType = "filter_chips") {
             FilterChipsRow(
-                filters = filters,
+                filters = BookFilters,
                 selected = selectedFilter,
                 onSelect = onSelectFilter
             )
-            Spacer(Modifier.height(16.dp))
+            Spacer(Modifier.height(SparkSpacing.sectionGap))
         }
 
-        // Category Header (hidden in "All" so absolutely no section header exists)
         if (selectedFilter != "All") {
             item(key = "category_header", contentType = "category_header") {
-                Column(modifier = Modifier.padding(horizontal = 20.dp)) {
+                Column(modifier = Modifier.padding(horizontal = SparkSpacing.pageGutter)) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -340,15 +356,14 @@ private fun BooksContent(
                     ) {
                         Text(
                             text = selectedFilter,
-                            fontFamily = Display,
-                            fontSize = 20.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = Ink
+                            style = SparkType.cardTitle,
+                            color = SparkPalette.OnPage,
+                            modifier = Modifier.semantics { heading() }
                         )
                         Text(
-                            text = "${filteredList.size} books",
-                            fontSize = 12.sp,
-                            color = InkSoft
+                            text = if (filteredList.size == 1) "1 book" else "${filteredList.size} books",
+                            style = SparkType.meta.tabular(),
+                            color = SparkPalette.OnPageDim
                         )
                     }
                     Spacer(Modifier.height(14.dp))
@@ -356,30 +371,39 @@ private fun BooksContent(
             }
         }
 
-        items(
-            items = filteredList.chunked(2),
-            key = { pair -> pair.joinToString("-") { it.id } },
-            contentType = { "grid_row" }
-        ) { pair ->
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 20.dp, vertical = 8.dp),
-                horizontalArrangement = Arrangement.spacedBy(16.dp)
-            ) {
-                BookCard(
-                    book = pair[0],
-                    onClick = { onSelectBook(pair[0]) },
-                    modifier = Modifier.weight(1f)
+        if (filteredList.isEmpty()) {
+            item(key = "empty_filter", contentType = "empty_filter") {
+                EmptyFilterShelf(
+                    filterName = selectedFilter,
+                    onShowAll = { onSelectFilter("All") }
                 )
-                if (pair.size > 1) {
+            }
+        } else {
+            items(
+                items = filteredList.chunked(2),
+                key = { pair -> pair.joinToString("-") { it.id } },
+                contentType = { "grid_row" }
+            ) { pair ->
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = SparkSpacing.pageGutter, vertical = SparkSpacing.contentGap),
+                    horizontalArrangement = Arrangement.spacedBy(SparkSpacing.sectionGap)
+                ) {
                     BookCard(
-                        book = pair[1],
-                        onClick = { onSelectBook(pair[1]) },
+                        book = pair[0],
+                        onClick = { bounds -> onSelectBook(pair[0], bounds) },
                         modifier = Modifier.weight(1f)
                     )
-                } else {
-                    Spacer(Modifier.weight(1f))
+                    if (pair.size > 1) {
+                        BookCard(
+                            book = pair[1],
+                            onClick = { bounds -> onSelectBook(pair[1], bounds) },
+                            modifier = Modifier.weight(1f)
+                        )
+                    } else {
+                        Spacer(Modifier.weight(1f))
+                    }
                 }
             }
         }
@@ -392,11 +416,12 @@ private fun BooksHeader(
     onRetryConnection: () -> Unit,
     onOpenMe: () -> Unit
 ) {
+    val haptics = rememberSparkHaptics()
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .statusBarsPadding()
-            .padding(horizontal = 20.dp, vertical = 14.dp)
+            .padding(horizontal = SparkSpacing.pageGutter, vertical = SparkSpacing.rowGap)
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -405,55 +430,68 @@ private fun BooksHeader(
         ) {
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = "A library for everyone,",
-                    fontSize = 13.sp,
-                    color = Ember,
-                    fontWeight = FontWeight.SemiBold
+                    text = "CURATED SHELF",
+                    style = SparkType.kicker,
+                    color = SparkPalette.Amber
                 )
+                Spacer(Modifier.height(SparkSpacing.labelGap))
                 Text(
-                    text = "Booktips for you",
-                    fontFamily = Display,
-                    fontSize = 26.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = Ink
+                    text = "Books",
+                    style = SparkType.pageTitle,
+                    color = SparkPalette.OnPage,
+                    modifier = Modifier.semantics { heading() }
                 )
             }
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 if (offline) {
                     OfflineConnectivityButton(
                         onRetry = onRetryConnection,
-                        modifier = Modifier
+                        modifier = Modifier.size(48.dp)
                     )
                 }
 
-                // SPARK brand mark (the peak of the A on its own)
                 Box(
                     modifier = Modifier
-                        .size(36.dp)
-                        .clip(CircleShape)
-                        .background(CardBg.copy(alpha = 0.85f))
-                        .border(1.dp, Line, CircleShape)
-                        .clickable(onClick = onOpenMe),
+                        .size(48.dp)
+                        .clip(SparkShapes.pill)
+                        .sparkPress(
+                            onClick = {
+                                haptics.tick()
+                                onOpenMe()
+                            },
+                            shape = SparkShapes.pill,
+                            role = Role.Button,
+                            contentDescription = "Open profile"
+                        ),
                     contentAlignment = Alignment.Center
                 ) {
-                    Icon(
-                        painter = androidx.compose.ui.res.painterResource(com.spark.app.R.drawable.ic_spark_mark),
-                        contentDescription = "Open profile",
-                        tint = Ember,
-                        modifier = Modifier.size(20.dp)
-                    )
+                    Box(
+                        modifier = Modifier
+                            .size(36.dp)
+                            .clip(SparkShapes.pill)
+                            .background(SparkPalette.Raise1)
+                            .border(1.dp, SparkPalette.Line, SparkShapes.pill),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            painter = painterResource(R.drawable.ic_spark_mark),
+                            contentDescription = null,
+                            tint = SparkPalette.Amber,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
                 }
             }
         }
-        Spacer(Modifier.height(4.dp))
+        Spacer(Modifier.height(SparkSpacing.labelGap))
         Text(
             text = "Public domain book summaries and chapter audio.",
-            fontSize = 12.sp,
-            color = InkSoft,
-            maxLines = 1,
+            style = SparkType.meta,
+            color = SparkPalette.OnPageDim,
+            maxLines = 2,
             overflow = TextOverflow.Ellipsis
         )
     }
@@ -465,10 +503,10 @@ private fun FilterChipsRow(
     selected: String,
     onSelect: (String) -> Unit
 ) {
-    val haptics = LocalHapticFeedback.current
+    val haptics = rememberSparkHaptics()
     LazyRow(
-        contentPadding = PaddingValues(horizontal = 20.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp)
+        contentPadding = PaddingValues(horizontal = SparkSpacing.pageGutter),
+        horizontalArrangement = Arrangement.spacedBy(SparkSpacing.contentGap)
     ) {
         items(
             items = filters,
@@ -476,26 +514,50 @@ private fun FilterChipsRow(
             contentType = { "filter_chip" }
         ) { filter ->
             val isSelected = filter == selected
-            val bg = if (isSelected) Forest else CardBg
-            val borderCol = if (isSelected) SageAccent.copy(alpha = 0.5f) else Line
-            val textCol = if (isSelected) Ink else InkSoft
+            val bg by animateColorAsState(
+                targetValue = if (isSelected) SparkPalette.Forest else SparkPalette.Raise1,
+                animationSpec = tween(durationMillis = SparkMotion.FadeInMs),
+                label = "filterChipBg_$filter"
+            )
+            val borderCol by animateColorAsState(
+                targetValue = if (isSelected) SparkPalette.Teal.copy(alpha = 0.55f) else SparkPalette.Line,
+                animationSpec = tween(durationMillis = SparkMotion.FadeInMs),
+                label = "filterChipBorder_$filter"
+            )
+            val textCol by animateColorAsState(
+                targetValue = if (isSelected) SparkPalette.OnPage else SparkPalette.OnPageDim,
+                animationSpec = tween(durationMillis = SparkMotion.FadeInMs),
+                label = "filterChipText_$filter"
+            )
 
             Box(
                 modifier = Modifier
-                    .clip(RoundedCornerShape(20.dp))
+                    .heightIn(min = 48.dp)
+                    .clip(SparkShapes.pill)
                     .background(bg)
-                    .border(1.dp, borderCol, RoundedCornerShape(20.dp))
-                    .clickable {
-                        haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
-                        onSelect(filter)
+                    .border(1.dp, borderCol, SparkShapes.pill)
+                    .semantics {
+                        role = Role.Tab
+                        this.selected = isSelected
                     }
-                    .padding(horizontal = 14.dp, vertical = 8.dp),
+                    .sparkPress(
+                        onClick = {
+                            if (!isSelected) {
+                                haptics.tick()
+                                onSelect(filter)
+                            }
+                        },
+                        shape = SparkShapes.pill,
+                        role = Role.Tab
+                    )
+                    .padding(horizontal = 16.dp, vertical = 10.dp),
                 contentAlignment = Alignment.Center
             ) {
                 Text(
                     text = filter,
-                    fontSize = 12.sp,
-                    fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
+                    style = SparkType.meta.copy(
+                        fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium
+                    ),
                     color = textCol
                 )
             }
@@ -504,204 +566,58 @@ private fun FilterChipsRow(
 }
 
 @Composable
-private fun BookShelfSection(
-    title: String,
-    subtitle: String,
-    books: List<BookDto>,
-    onSelectBook: (BookDto) -> Unit,
-    onSeeAll: () -> Unit
+private fun EmptyFilterShelf(
+    filterName: String,
+    onShowAll: () -> Unit
 ) {
-    Column(modifier = Modifier.fillMaxWidth()) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 20.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Column {
-                Text(
-                    text = title,
-                    fontFamily = Display,
-                    fontSize = 18.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = Ink
-                )
-                Text(
-                    text = subtitle,
-                    fontSize = 11.sp,
-                    color = InkSoft
-                )
-            }
-            TextButton(onClick = onSeeAll) {
-                Text(
-                    text = "See all",
-                    fontSize = 12.sp,
-                    color = Ember,
-                    fontWeight = FontWeight.SemiBold
-                )
-            }
-        }
-        Spacer(Modifier.height(10.dp))
-        LazyRow(
-            contentPadding = PaddingValues(horizontal = 20.dp),
-            horizontalArrangement = Arrangement.spacedBy(14.dp)
-        ) {
-            items(
-                items = books,
-                key = { it.id },
-                contentType = { "shelf_book" }
-            ) { book ->
-                ShelfBookCard(
-                    book = book,
-                    onClick = { onSelectBook(book) }
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun ShelfBookCard(
-    book: BookDto,
-    onClick: () -> Unit
-) {
-    val haptics = LocalHapticFeedback.current
-    val context = LocalContext.current
-    val imageRequest = remember(book.coverUrl) {
-        if (book.coverUrl.isNullOrBlank()) null
-        else {
-            ImageRequest.Builder(context)
-                .data(book.coverUrl)
-                .crossfade(false)
-                .diskCachePolicy(coil.request.CachePolicy.ENABLED)
-                .memoryCachePolicy(coil.request.CachePolicy.ENABLED)
-                .networkCachePolicy(coil.request.CachePolicy.ENABLED)
-                .build()
-        }
-    }
-
-    Column(
+    val haptics = rememberSparkHaptics()
+    Surface(
         modifier = Modifier
-            .width(136.dp)
-            .clickable(
-                onClick = {
-                    haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
-                    onClick()
-                }
-            )
+            .fillMaxWidth()
+            .padding(horizontal = SparkSpacing.pageGutter, vertical = SparkSpacing.contentGap),
+        shape = SparkShapes.card,
+        color = SparkPalette.Raise1,
+        border = BorderStroke(1.dp, SparkPalette.Line.copy(alpha = 0.7f))
     ) {
-        // Book Cover Box with Audio Badge
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(204.dp)
-                .clip(RoundedCornerShape(10.dp))
-                .background(PaperDeep)
-                .border(1.dp, Line, RoundedCornerShape(10.dp))
-        ) {
-            if (imageRequest != null) {
-                AsyncImage(
-                    model = imageRequest,
-                    contentDescription = "${book.title} cover",
-                    contentScale = ContentScale.Fit,
-                    modifier = Modifier.fillMaxSize()
-                )
-            } else {
-                // Elegant fallback cover
-                Column(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .background(ReadingSurface)
-                        .padding(12.dp),
-                    verticalArrangement = Arrangement.Center,
-                    horizontalAlignment = Alignment.CenterHorizontally
-                ) {
-                    Text(
-                        text = book.title,
-                        fontFamily = Display,
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = Ink,
-                        textAlign = TextAlign.Center,
-                        maxLines = 4,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Spacer(Modifier.height(6.dp))
-                    Text(
-                        text = book.author,
-                        fontSize = 10.sp,
-                        color = InkSoft,
-                        textAlign = TextAlign.Center,
-                        maxLines = 2
-                    )
-                }
-            }
-
-            // Headphone Audio Badge (Storytel signature)
-            if (book.hasAudio) {
-                Box(
-                    modifier = Modifier
-                        .padding(8.dp)
-                        .align(Alignment.TopEnd)
-                        .size(26.dp)
-                        .clip(CircleShape)
-                        .background(Color(0xCC000000))
-                        .border(0.5.dp, Color.White.copy(alpha = 0.35f), CircleShape),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        painter = painterResource(R.drawable.ic_headphones_16),
-                        contentDescription = "Audiobook available",
-                        tint = Color.White,
-                        modifier = Modifier.size(13.dp)
-                    )
-                }
-            }
-        }
-
-        Spacer(Modifier.height(8.dp))
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(88.dp),
-            verticalArrangement = Arrangement.SpaceBetween
+                .padding(24.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            Column {
-                Text(
-                    text = book.title,
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = Ink,
-                    minLines = 2,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                    lineHeight = 16.sp
-                )
-                Spacer(Modifier.height(3.dp))
-                Text(
-                    text = book.author.ifBlank { "Unknown" },
-                    fontSize = 11.sp,
-                    color = InkSoft,
-                    minLines = 1,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-            val chapterLabel = when (book.chapterCount) {
-                0 -> "0 chapters"
-                1 -> "1 chapter"
-                else -> "${book.chapterCount} chapters"
-            }
+            EmptyDeckIllustration(modifier = Modifier.size(72.dp))
+            Spacer(Modifier.height(14.dp))
             Text(
-                text = chapterLabel,
-                fontSize = 12.sp,
-                color = if (book.chapterCount > 0) Ember else InkSoft.copy(alpha = 0.8f),
-                fontWeight = FontWeight.SemiBold,
-                minLines = 1,
-                maxLines = 1,
-                lineHeight = 16.sp
+                text = "No books in $filterName yet",
+                style = SparkType.cardTitle.copy(fontSize = 18.sp),
+                color = SparkPalette.OnPage,
+                textAlign = TextAlign.Center
             )
+            Spacer(Modifier.height(6.dp))
+            Text(
+                text = "Switch back to All to browse every curated summary and audiobook.",
+                style = SparkType.body,
+                color = SparkPalette.OnPageDim,
+                textAlign = TextAlign.Center
+            )
+            Spacer(Modifier.height(16.dp))
+            Button(
+                onClick = {
+                    haptics.tick()
+                    onShowAll()
+                },
+                shape = SparkShapes.pill,
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = SparkPalette.Amber,
+                    contentColor = SparkPalette.OnAmber
+                ),
+                modifier = Modifier.heightIn(min = 48.dp)
+            ) {
+                Text(
+                    text = "Show all books",
+                    style = SparkType.meta.copy(fontWeight = FontWeight.SemiBold)
+                )
+            }
         }
     }
 }
@@ -709,40 +625,46 @@ private fun ShelfBookCard(
 @Composable
 private fun BookCard(
     book: BookDto,
-    onClick: () -> Unit,
+    onClick: (Rect?) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val haptics = LocalHapticFeedback.current
+    val haptics = rememberSparkHaptics()
     val context = LocalContext.current
+    var coverBounds by remember { mutableStateOf<Rect?>(null) }
+
     val imageRequest = remember(book.coverUrl) {
         if (book.coverUrl.isNullOrBlank()) null
         else {
             ImageRequest.Builder(context)
                 .data(book.coverUrl)
                 .crossfade(false)
-                .diskCachePolicy(coil.request.CachePolicy.ENABLED)
-                .memoryCachePolicy(coil.request.CachePolicy.ENABLED)
-                .networkCachePolicy(coil.request.CachePolicy.ENABLED)
+                .diskCachePolicy(CachePolicy.ENABLED)
+                .memoryCachePolicy(CachePolicy.ENABLED)
+                .networkCachePolicy(CachePolicy.ENABLED)
                 .build()
         }
     }
 
     Column(
         modifier = modifier
-            .clickable(
+            .sparkPress(
                 onClick = {
-                    haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
-                    onClick()
-                }
+                    haptics.tick()
+                    onClick(coverBounds)
+                },
+                shape = SparkShapes.slab,
+                squishScale = 0.97f,
+                role = Role.Button
             )
     ) {
         Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .aspectRatio(2f / 3f)
-                .clip(RoundedCornerShape(10.dp))
-                .background(PaperDeep)
-                .border(1.dp, Line, RoundedCornerShape(10.dp))
+                .onGloballyPositioned { coords -> coverBounds = coords.boundsInRoot() }
+                .clip(SparkShapes.slab)
+                .background(SparkPalette.Raise3)
+                .border(1.dp, SparkPalette.Line, SparkShapes.slab)
         ) {
             if (imageRequest != null) {
                 AsyncImage(
@@ -752,80 +674,61 @@ private fun BookCard(
                     modifier = Modifier.fillMaxSize()
                 )
             } else {
-                Column(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .background(ReadingSurface)
-                        .padding(12.dp),
-                    verticalArrangement = Arrangement.Center,
-                    horizontalAlignment = Alignment.CenterHorizontally
-                ) {
-                    Text(
-                        text = book.title,
-                        fontFamily = Display,
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = Ink,
-                        textAlign = TextAlign.Center,
-                        maxLines = 4,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Spacer(Modifier.height(6.dp))
-                    Text(
-                        text = book.author,
-                        fontSize = 11.sp,
-                        color = InkSoft,
-                        textAlign = TextAlign.Center,
-                        maxLines = 2
-                    )
-                }
+                ProceduralBookCover(
+                    title = book.title,
+                    author = book.author,
+                    seedKey = book.id,
+                    tier = CoverTier.FULL,
+                    modifier = Modifier.fillMaxSize()
+                )
             }
 
             if (book.hasAudio) {
                 Box(
                     modifier = Modifier
-                        .padding(8.dp)
+                        .padding(SparkSpacing.contentGap)
                         .align(Alignment.TopEnd)
                         .size(26.dp)
-                        .clip(CircleShape)
-                        .background(Color(0xCC000000))
-                        .border(0.5.dp, Color.White.copy(alpha = 0.35f), CircleShape),
+                        .clip(SparkShapes.pill)
+                        .background(SparkPalette.Ink.copy(alpha = 0.82f))
+                        .border(0.75.dp, SparkPalette.OnPage.copy(alpha = 0.35f), SparkShapes.pill),
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
                         painter = painterResource(R.drawable.ic_headphones_16),
                         contentDescription = "Audiobook available",
-                        tint = Color.White,
+                        tint = SparkPalette.OnPage,
                         modifier = Modifier.size(13.dp)
                     )
                 }
             }
         }
 
-        Spacer(Modifier.height(8.dp))
+        Spacer(Modifier.height(SparkSpacing.contentGap))
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(88.dp),
+                .heightIn(min = 88.dp),
             verticalArrangement = Arrangement.SpaceBetween
         ) {
             Column {
                 Text(
                     text = book.title,
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = Ink,
+                    style = SparkType.body.copy(
+                        fontSize = 14.sp,
+                        lineHeight = 18.sp,
+                        fontWeight = FontWeight.SemiBold
+                    ),
+                    color = SparkPalette.OnPage,
                     minLines = 2,
                     maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                    lineHeight = 16.sp
+                    overflow = TextOverflow.Ellipsis
                 )
                 Spacer(Modifier.height(3.dp))
                 Text(
                     text = book.author.ifBlank { "Unknown" },
-                    fontSize = 11.sp,
-                    color = InkSoft,
-                    minLines = 1,
+                    style = SparkType.compactMeta,
+                    color = SparkPalette.OnPageDim,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -835,26 +738,26 @@ private fun BookCard(
                 1 -> "1 chapter"
                 else -> "${book.chapterCount} chapters"
             }
+            Spacer(Modifier.height(4.dp))
             Text(
                 text = chapterLabel,
-                fontSize = 12.sp,
-                color = if (book.chapterCount > 0) Ember else InkSoft.copy(alpha = 0.8f),
-                fontWeight = FontWeight.SemiBold,
-                minLines = 1,
+                style = SparkType.meta.tabular().copy(fontWeight = FontWeight.SemiBold),
+                color = if (book.chapterCount > 0) SparkPalette.Amber else SparkPalette.Muted,
                 maxLines = 1,
-                lineHeight = 16.sp
+                overflow = TextOverflow.Ellipsis
             )
         }
     }
 }
 
 /**
- * Storytel-style Book Detail Dialog / Sheet.
- * Displays book metadata, high-res cover, audio play button, read in reels button,
- * and a scrollable chapter-by-chapter tracklist with listen & read actions.
+ * In-screen Book Detail overlay with predictive-back + swipe-down-to-dismiss,
+ * clamped warm ambient backdrop, orbital halos, and chapter audio/reading actions.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun BookDetailDialog(
+private fun BookDetailOverlay(
+    visible: Boolean,
     book: BookDto,
     onDismiss: () -> Unit,
     onOpenReels: () -> Unit,
@@ -863,127 +766,227 @@ private fun BookDetailDialog(
     onOpenAudioPlayer: () -> Unit
 ) {
     val context = LocalContext.current
-    val haptics = LocalHapticFeedback.current
-    BackHandler(onBack = onDismiss)
-    var isBookmarked by remember { mutableStateOf(false) }
+    val haptics = rememberSparkHaptics()
+    val scope = rememberCoroutineScope()
+    val density = LocalDensity.current
+    val configuration = LocalConfiguration.current
+    val isLargeFont = configuration.fontScale >= 1.5f
+
+    val dismissThresholdPx = with(density) { 100.dp.toPx() }
+    val dragOffset = remember(book.id) { Animatable(0f) }
+    var backProgress by remember(book.id) { mutableFloatStateOf(0f) }
+
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+        PredictiveBackHandler(enabled = visible) { progress ->
+            try {
+                progress.collect { backEvent ->
+                    backProgress = backEvent.progress.coerceIn(0f, 1f)
+                }
+                backProgress = 0f
+                onDismiss()
+            } catch (_: CancellationException) {
+                backProgress = 0f
+            }
+        }
+    } else {
+        BackHandler(enabled = visible, onBack = onDismiss)
+    }
+
+    val scrollState = rememberScrollState()
+    val nestedScrollConnection = remember(book.id, dismissThresholdPx) {
+        object : NestedScrollConnection {
+            override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+                if (source == NestedScrollSource.UserInput && dragOffset.value > 0f && available.y < 0f) {
+                    val consumedY = available.y.coerceAtLeast(-dragOffset.value)
+                    scope.launch {
+                        dragOffset.snapTo((dragOffset.value + consumedY).coerceAtLeast(0f))
+                    }
+                    return Offset(0f, consumedY)
+                }
+                return Offset.Zero
+            }
+
+            override fun onPostScroll(
+                consumed: Offset,
+                available: Offset,
+                source: NestedScrollSource
+            ): Offset {
+                if (source == NestedScrollSource.UserInput && scrollState.value == 0 && available.y > 0f) {
+                    scope.launch {
+                        dragOffset.snapTo((dragOffset.value + available.y).coerceAtLeast(0f))
+                    }
+                    return Offset(0f, available.y)
+                }
+                return Offset.Zero
+            }
+
+            override suspend fun onPreFling(available: Velocity): Velocity {
+                if (dragOffset.value > 0f) {
+                    if (dragOffset.value >= dismissThresholdPx || available.y >= 900f) {
+                        haptics.tick()
+                        onDismiss()
+                    } else {
+                        dragOffset.animateTo(0f, SparkMotion.snappySpring)
+                    }
+                    return available
+                }
+                return Velocity.Zero
+            }
+        }
+    }
+
+    val dragFraction = (dragOffset.value / dismissThresholdPx).coerceIn(0f, 1f)
+    val dismissProgress = maxOf(dragFraction, backProgress)
+    val overlayScale = 1f - (0.06f * dismissProgress)
+    val overlayCornerDp = (28f * dismissProgress).dp
+    val overlayShape = RoundedCornerShape(overlayCornerDp)
 
     val audioUi by player?.state?.collectAsStateWithLifecycle() ?: remember { mutableStateOf(null) }
-    val hasAudio = audioUi?.url?.isNotBlank() == true
+    val hasActiveMiniPlayer = audioUi?.url?.isNotBlank() == true
 
     val audioPlaylist = remember(book) {
-        book.chapters.filter { !it.audioUrl.isNullOrBlank() }.map {
-            com.spark.app.audio.PlaylistItem(
-                url = it.audioUrl!!,
-                title = it.title,
+        book.chapters.mapNotNull { ch ->
+            val audioUrl = ch.audioUrl?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+            PlaylistItem(
+                url = audioUrl,
+                title = ch.title,
                 coverUrl = book.coverUrl,
                 author = book.author,
                 bookTitle = book.title
             )
         }
     }
+    val hasPlayableAudio = audioPlaylist.isNotEmpty() && player != null
 
     val isCurrentBookPlaying = remember(audioUi, book) {
-        val currentUrl = audioUi?.url ?: ""
-        val currentTitle = audioUi?.title ?: ""
-        if (currentUrl.isBlank()) false
-        else {
+        val currentUrl = audioUi?.url.orEmpty()
+        val currentTitle = audioUi?.title.orEmpty()
+        if (currentUrl.isBlank()) {
+            false
+        } else {
             currentTitle.contains(book.title, ignoreCase = true) ||
-            book.chapters.any { ch ->
-                val chUrl = ch.audioUrl ?: ""
-                chUrl.isNotBlank() && (
-                    currentUrl == chUrl ||
-                    currentUrl.endsWith(chUrl) ||
-                    currentUrl.substringAfterLast("/").substringBefore("?") == chUrl.substringAfterLast("/").substringBefore("?")
-                )
-            }
+                book.chapters.any { ch ->
+                    val chUrl = ch.audioUrl.orEmpty()
+                    chUrl.isNotBlank() && (
+                        currentUrl == chUrl ||
+                            currentUrl.endsWith(chUrl) ||
+                            currentUrl.substringAfterLast("/").substringBefore("?") ==
+                            chUrl.substringAfterLast("/").substringBefore("?")
+                        )
+                }
         }
     }
     val isAudioPlayingNow = isCurrentBookPlaying && (audioUi?.playing == true)
     val isAudioBufferingNow = isCurrentBookPlaying && (audioUi?.buffering == true)
 
-    val configuration = LocalConfiguration.current
-    val screenWidth = configuration.screenWidthDp.dp
-    val screenHeight = configuration.screenHeightDp.dp
-
-    var dominantColor by remember { mutableStateOf(generateFallbackColor(book.title)) }
+    var dominantColor by remember(book.id) {
+        mutableStateOf(clampLuminance(generateFallbackColor(book.title)))
+    }
 
     LaunchedEffect(book.coverUrl, book.title) {
         val cover = book.coverUrl
-        if (!cover.isNullOrBlank()) {
+        dominantColor = if (!cover.isNullOrBlank()) {
             withContext(Dispatchers.IO) {
                 try {
                     val request = ImageRequest.Builder(context)
                         .data(cover)
                         .allowHardware(false)
-                        .diskCachePolicy(coil.request.CachePolicy.ENABLED)
-                        .memoryCachePolicy(coil.request.CachePolicy.ENABLED)
+                        .diskCachePolicy(CachePolicy.ENABLED)
+                        .memoryCachePolicy(CachePolicy.ENABLED)
                         .build()
                     val result = context.imageLoader.execute(request)
                     val drawable = result.drawable
-                    if (drawable is android.graphics.drawable.BitmapDrawable) {
-                        dominantColor = extractDominantColor(drawable.bitmap)
+                    val raw = if (drawable is android.graphics.drawable.BitmapDrawable) {
+                        extractDominantColor(drawable.bitmap)
                     } else {
-                        dominantColor = generateFallbackColor(book.title)
+                        generateFallbackColor(book.title)
                     }
+                    clampLuminance(raw)
                 } catch (_: Exception) {
-                    dominantColor = generateFallbackColor(book.title)
+                    clampLuminance(generateFallbackColor(book.title))
                 }
             }
         } else {
-            dominantColor = generateFallbackColor(book.title)
+            clampLuminance(generateFallbackColor(book.title))
         }
     }
 
     val animatedDominantColor by animateColorAsState(
         targetValue = dominantColor,
         animationSpec = tween(durationMillis = 650),
-        label = "book ambient glow color"
+        label = "bookAmbientGlow"
     )
 
-    Dialog(
-        onDismissRequest = onDismiss,
-        properties = DialogProperties(
-            usePlatformDefaultWidth = false,
-            decorFitsSystemWindows = false
-        )
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color.Black.copy(alpha = 0.56f * (1f - dismissProgress * 0.65f)))
     ) {
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(Color(0xFF090D11))
+                .graphicsLayer {
+                    scaleX = overlayScale
+                    scaleY = overlayScale
+                    translationY = dragOffset.value
+                }
+                .clip(overlayShape)
+                .background(SparkPalette.Ink)
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClick = { /* Consume background taps while overlay is open. */ }
+                )
         ) {
-            // Radial ambient glow: scatters the book's dominant color around the book artwork
+            // Warm clamped ambient radial glow + orbital halos + vertical falloff
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(
-                        Brush.radialGradient(
+                    .drawWithCache {
+                        val center = Offset(size.width * 0.5f, size.height * 0.22f)
+                        val radialRadius = (size.width * 1.15f).coerceAtLeast(1f)
+                        val radialBrush = Brush.radialGradient(
                             colors = listOf(
-                                animatedDominantColor.copy(alpha = 0.72f),
-                                animatedDominantColor.copy(alpha = 0.35f),
+                                animatedDominantColor.copy(alpha = 0.65f),
+                                animatedDominantColor.copy(alpha = 0.28f),
                                 Color.Transparent
                             ),
-                            center = Offset(
-                                with(LocalDensity.current) { (screenWidth / 2).toPx() },
-                                with(LocalDensity.current) { (screenHeight * 0.22f).toPx() }
-                            ),
-                            radius = with(LocalDensity.current) { (screenWidth * 1.25f).toPx() }
+                            center = center,
+                            radius = radialRadius
                         )
-                    )
-            )
-
-            // Vertical ambient falloff gradient: smooth fade down into rich dark playback surface
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(
-                        Brush.verticalGradient(
-                            0.0f to animatedDominantColor.copy(alpha = 0.35f),
-                            0.35f to animatedDominantColor.copy(alpha = 0.20f),
-                            0.65f to Color(0xFF090D11).copy(alpha = 0.90f),
-                            1.0f to Color(0xFF090D11)
+                        val falloffBrush = Brush.verticalGradient(
+                            0.0f to animatedDominantColor.copy(alpha = 0.28f),
+                            0.36f to animatedDominantColor.copy(alpha = 0.14f),
+                            0.68f to SparkPalette.Page.copy(alpha = 0.94f),
+                            1.0f to SparkPalette.Ink
                         )
-                    )
+                        val haloStroke = Stroke(width = 1.dp.toPx())
+                        val r1 = size.minDimension * 0.26f
+                        val r2 = size.minDimension * 0.42f
+                        val r3 = size.minDimension * 0.58f
+                        onDrawBehind {
+                            drawRect(brush = radialBrush)
+                            drawRect(brush = falloffBrush)
+                            drawCircle(
+                                color = animatedDominantColor.copy(alpha = 0.16f),
+                                radius = r1,
+                                center = center,
+                                style = haloStroke
+                            )
+                            drawCircle(
+                                color = SparkPalette.OnPage.copy(alpha = 0.06f),
+                                radius = r2,
+                                center = center,
+                                style = haloStroke
+                            )
+                            drawCircle(
+                                color = SparkPalette.OnPage.copy(alpha = 0.035f),
+                                radius = r3,
+                                center = center,
+                                style = haloStroke
+                            )
+                        }
+                    }
             )
 
             Column(
@@ -992,92 +995,134 @@ private fun BookDetailDialog(
                     .statusBarsPadding()
                     .navigationBarsPadding()
             ) {
-                // Top Action Bar
+                // Top Action Bar (supports vertical swipe-down-to-dismiss)
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 10.dp),
+                        .draggable(
+                            orientation = Orientation.Vertical,
+                            state = rememberDraggableState { delta ->
+                                if (delta > 0f || dragOffset.value > 0f) {
+                                    scope.launch {
+                                        dragOffset.snapTo((dragOffset.value + delta).coerceAtLeast(0f))
+                                    }
+                                }
+                            },
+                            onDragStopped = { velocity ->
+                                if (dragOffset.value >= dismissThresholdPx ||
+                                    (dragOffset.value > 0f && velocity >= 900f)
+                                ) {
+                                    haptics.tick()
+                                    onDismiss()
+                                } else {
+                                    scope.launch {
+                                        dragOffset.animateTo(0f, SparkMotion.snappySpring)
+                                    }
+                                }
+                            }
+                        )
+                        .padding(horizontal = SparkSpacing.contentGap, vertical = SparkSpacing.labelGap),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    IconButton(onClick = onDismiss) {
+                    Box(
+                        modifier = Modifier
+                            .size(48.dp)
+                            .clip(SparkShapes.pill)
+                            .sparkPress(
+                                onClick = {
+                                    haptics.tick()
+                                    onDismiss()
+                                },
+                                shape = SparkShapes.pill,
+                                role = Role.Button,
+                                contentDescription = "Back"
+                            ),
+                        contentAlignment = Alignment.Center
+                    ) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                            contentDescription = "Back",
-                            tint = Color.White
+                            contentDescription = null,
+                            tint = SparkPalette.OnPage
                         )
                     }
+
                     Text(
                         text = "Book Details",
-                        fontSize = 15.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = Color.White
+                        style = SparkType.body.copy(fontWeight = FontWeight.SemiBold),
+                        color = SparkPalette.OnPage
                     )
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        IconButton(
-                            onClick = {
-                                isBookmarked = !isBookmarked
-                                haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
-                                Toast.makeText(
-                                    context,
-                                    if (isBookmarked) "Saved to your shelf" else "Removed from shelf",
-                                    Toast.LENGTH_SHORT
-                                ).show()
-                            }
+
+                    var menuExpanded by remember { mutableStateOf(false) }
+                    Box {
+                        Box(
+                            modifier = Modifier
+                                .size(48.dp)
+                                .clip(SparkShapes.pill)
+                                .sparkPress(
+                                    onClick = {
+                                        haptics.tick()
+                                        menuExpanded = true
+                                    },
+                                    shape = SparkShapes.pill,
+                                    role = Role.Button,
+                                    contentDescription = "More options"
+                                ),
+                            contentAlignment = Alignment.Center
                         ) {
                             Icon(
-                                imageVector = if (isBookmarked) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder,
-                                contentDescription = "Bookmark book",
-                                tint = if (isBookmarked) Ember else Color.White.copy(alpha = 0.8f)
+                                imageVector = Icons.Filled.MoreVert,
+                                contentDescription = null,
+                                tint = SparkPalette.OnPage
                             )
                         }
-
-                        // Triple dot options menu requested by user
-                        var menuExpanded by remember { mutableStateOf(false) }
-                        Box {
-                            IconButton(onClick = { menuExpanded = true }) {
-                                Icon(
-                                    imageVector = Icons.Filled.MoreVert,
-                                    contentDescription = "More options",
-                                    tint = Color.White
-                                )
-                            }
-                            DropdownMenu(
-                                expanded = menuExpanded,
-                                onDismissRequest = { menuExpanded = false },
-                                modifier = Modifier.background(Color(0xFF1B222C))
-                            ) {
+                        DropdownMenu(
+                            expanded = menuExpanded,
+                            onDismissRequest = { menuExpanded = false },
+                            modifier = Modifier.background(SparkPalette.Raise3)
+                        ) {
+                            DropdownMenuItem(
+                                text = {
+                                    Text(
+                                        text = "Read in Reels",
+                                        style = SparkType.body,
+                                        color = SparkPalette.OnPage
+                                    )
+                                },
+                                onClick = {
+                                    menuExpanded = false
+                                    val first = book.chapters.firstOrNull()
+                                    if (first != null) onOpenChapterInReels(first.id) else onOpenReels()
+                                }
+                            )
+                            if (hasPlayableAudio) {
                                 DropdownMenuItem(
-                                    text = { Text("Read in Reels", color = Color.White) },
+                                    text = {
+                                        Text(
+                                            text = "Open Player",
+                                            style = SparkType.body,
+                                            color = SparkPalette.OnPage
+                                        )
+                                    },
                                     onClick = {
                                         menuExpanded = false
-                                        val first = book.chapters.firstOrNull()
+                                        val firstAudio = book.chapters.firstOrNull { !it.audioUrl.isNullOrBlank() }
+                                        val audioUrl = firstAudio?.audioUrl
+                                        if (audioUrl != null) {
+                                            player.playUrl(
+                                                url = audioUrl,
+                                                title = firstAudio.title,
+                                                queue = audioPlaylist,
+                                                isBookPlayback = true,
+                                                coverUrl = book.coverUrl,
+                                                author = book.author,
+                                                bookTitle = book.title
+                                            )
+                                        }
                                         onDismiss()
-                                        if (first != null) onOpenChapterInReels(first.id) else onOpenReels()
+                                        onOpenAudioPlayer()
                                     }
                                 )
-                                if (book.hasAudio) {
-                                    DropdownMenuItem(
-                                        text = { Text("Open Player", color = Color.White) },
-                                        onClick = {
-                                            menuExpanded = false
-                                            val firstAudio = book.chapters.firstOrNull { !it.audioUrl.isNullOrBlank() }
-                                            if (firstAudio?.audioUrl != null && player != null) {
-                                                player.playUrl(
-                                                    url = firstAudio.audioUrl,
-                                                    title = firstAudio.title,
-                                                    queue = audioPlaylist,
-                                                    isBookPlayback = true,
-                                                    coverUrl = book.coverUrl,
-                                                    author = book.author,
-                                                    bookTitle = book.title
-                                                )
-                                            }
-                                            onDismiss()
-                                            onOpenAudioPlayer()
-                                        }
-                                    )
-                                }
                             }
                         }
                     }
@@ -1087,254 +1132,162 @@ private fun BookDetailDialog(
                 Column(
                     modifier = Modifier
                         .fillMaxSize()
-                        .verticalScroll(rememberScrollState())
-                        .padding(horizontal = 20.dp, vertical = 8.dp)
-                        .padding(bottom = if (hasAudio) 96.dp else 24.dp)
+                        .nestedScroll(nestedScrollConnection)
+                        .verticalScroll(scrollState)
+                        .padding(horizontal = SparkSpacing.pageGutter, vertical = SparkSpacing.contentGap)
+                        .padding(bottom = if (hasActiveMiniPlayer) 96.dp else 28.dp)
                 ) {
-                    // Hero Section: Cover & Book Meta
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(18.dp)
-                    ) {
-                        // Large Cover with Ambient Glow Shadow
-                        Box(
-                            modifier = Modifier
-                                .width(132.dp)
-                                .height(198.dp)
-                                .shadow(
-                                    elevation = 20.dp,
-                                    shape = RoundedCornerShape(14.dp),
-                                    spotColor = animatedDominantColor.copy(alpha = 0.85f)
-                                )
-                                .clip(RoundedCornerShape(14.dp))
-                                .background(Color(0xFF18181A))
-                                .border(1.dp, Color(0x33FFFFFF), RoundedCornerShape(14.dp))
+                    if (isLargeFont) {
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(SparkSpacing.sectionGap)
                         ) {
-                            if (!book.coverUrl.isNullOrBlank()) {
-                                AsyncImage(
-                                    model = ImageRequest.Builder(context)
-                                        .data(book.coverUrl)
-                                        .crossfade(true)
-                                        .diskCachePolicy(coil.request.CachePolicy.ENABLED)
-                                        .memoryCachePolicy(coil.request.CachePolicy.ENABLED)
-                                        .networkCachePolicy(coil.request.CachePolicy.ENABLED)
-                                        .build(),
-                                    contentDescription = book.title,
-                                    contentScale = ContentScale.Fit,
-                                    modifier = Modifier.fillMaxSize()
-                                )
-                            } else {
-                                Column(
-                                    modifier = Modifier
-                                        .fillMaxSize()
-                                        .background(ReadingSurface)
-                                        .padding(10.dp),
-                                    verticalArrangement = Arrangement.Center,
-                                    horizontalAlignment = Alignment.CenterHorizontally
-                                ) {
-                                    Text(
-                                        text = book.title,
-                                        fontFamily = Display,
-                                        fontSize = 12.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        color = Color.White,
-                                        textAlign = TextAlign.Center
-                                    )
-                                }
-                            }
-                        }
-
-                        // Right Column Details
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = book.title,
-                                fontFamily = Display,
-                                fontSize = 21.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = Color.White,
-                                lineHeight = 26.sp
+                            DetailCoverArtwork(
+                                book = book,
+                                ambientColor = animatedDominantColor,
+                                modifier = Modifier
+                                    .width(148.dp)
+                                    .height(222.dp)
                             )
-                            Spacer(Modifier.height(4.dp))
-                            Text(
-                                text = "By ${book.author}",
-                                fontSize = 13.5.sp,
-                                color = Color.White.copy(alpha = 0.75f)
-                            )
-                            Spacer(Modifier.height(10.dp))
-
-                            // Badges
-                            Row(
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            DetailHeroMeta(
+                                book = book,
+                                centered = true,
                                 modifier = Modifier.fillMaxWidth()
-                            ) {
-                                BadgePill(text = "Public Domain")
-                                if (book.hasAudio) {
-                                    BadgePill(text = "🎧 Audio")
-                                }
-                            }
-                            if (book.chapterCount > 0) {
-                                Spacer(Modifier.height(6.dp))
-                                Text(
-                                    text = "${book.chapterCount} chapter${if (book.chapterCount != 1) "s" else ""} available",
-                                    fontSize = 11.5.sp,
-                                    color = Ember,
-                                    fontWeight = FontWeight.SemiBold
-                                )
-                            }
+                            )
+                        }
+                    } else {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(18.dp),
+                            verticalAlignment = Alignment.Top
+                        ) {
+                            DetailCoverArtwork(
+                                book = book,
+                                ambientColor = animatedDominantColor,
+                                modifier = Modifier
+                                    .width(132.dp)
+                                    .height(198.dp)
+                            )
+                            DetailHeroMeta(
+                                book = book,
+                                centered = false,
+                                modifier = Modifier.weight(1f)
+                            )
                         }
                     }
 
                     Spacer(Modifier.height(20.dp))
 
-                    // Action Buttons Row (Play Audio / Read in Reels)
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        Button(
-                            onClick = {
-                                haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
-                                if (isCurrentBookPlaying && player != null) {
-                                    if (audioUi?.playing == false) {
-                                        player.toggle()
-                                    }
-                                    onDismiss()
-                                    onOpenAudioPlayer()
-                                } else {
-                                    val firstAudioChapter = book.chapters.firstOrNull { !it.audioUrl.isNullOrBlank() }
-                                    if (firstAudioChapter?.audioUrl != null && player != null) {
-                                        player.playUrl(
-                                            url = firstAudioChapter.audioUrl,
-                                            title = firstAudioChapter.title,
-                                            queue = audioPlaylist,
-                                            isBookPlayback = true,
-                                            coverUrl = book.coverUrl,
-                                            author = book.author,
-                                            bookTitle = book.title
-                                        )
-                                        onDismiss()
-                                        onOpenAudioPlayer()
-                                    } else {
-                                        Toast.makeText(
-                                            context,
-                                            "Starting audio for ${book.title}…",
-                                            Toast.LENGTH_SHORT
-                                        ).show()
-                                    }
-                                }
-                            },
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(46.dp)
-                                .shadow(8.dp, RoundedCornerShape(12.dp), spotColor = Ember.copy(alpha = 0.35f)),
-                            shape = RoundedCornerShape(12.dp),
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = Ember,
-                                contentColor = Color(0xFF141210)
-                            )
+                    // Action Buttons (stacked at >= 1.5x fontScale to prevent clipping)
+                    if (isLargeFont) {
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalArrangement = Arrangement.spacedBy(SparkSpacing.rowGap)
                         ) {
-                            if (isAudioBufferingNow) {
-                                CircularProgressIndicator(
-                                    modifier = Modifier.size(18.dp),
-                                    color = Color(0xFF141210),
-                                    strokeWidth = 2.dp
-                                )
-                            } else if (isAudioPlayingNow) {
-                                Icon(
-                                    painter = painterResource(R.drawable.ic_pause),
-                                    contentDescription = "Pause Audio",
-                                    tint = Color(0xFF141210),
-                                    modifier = Modifier.size(18.dp)
-                                )
-                            } else {
-                                Icon(
-                                    imageVector = Icons.Filled.PlayArrow,
-                                    contentDescription = "Play Audio",
-                                    tint = Color(0xFF141210),
-                                    modifier = Modifier.size(20.dp)
-                                )
-                            }
-                            Spacer(Modifier.width(6.dp))
-                            Text(
-                                text = if (isCurrentBookPlaying) {
-                                    if (isAudioBufferingNow) "Buffering…"
-                                    else if (isAudioPlayingNow) "Playing"
-                                    else "Resume"
-                                } else "Play Audio",
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = Color(0xFF141210)
+                            DetailAudioButton(
+                                hasPlayableAudio = hasPlayableAudio,
+                                isCurrentBookPlaying = isCurrentBookPlaying,
+                                isAudioBufferingNow = isAudioBufferingNow,
+                                isAudioPlayingNow = isAudioPlayingNow,
+                                onClick = {
+                                    haptics.tick()
+                                    handleBookAudioAction(
+                                        book = book,
+                                        audioPlaylist = audioPlaylist,
+                                        isCurrentBookPlaying = isCurrentBookPlaying,
+                                        isPaused = audioUi?.playing == false,
+                                        player = player,
+                                        onDismiss = onDismiss,
+                                        onOpenAudioPlayer = onOpenAudioPlayer
+                                    )
+                                },
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            DetailReadButton(
+                                onClick = {
+                                    haptics.tick()
+                                    val firstChapter = book.chapters.firstOrNull()
+                                    if (firstChapter != null) {
+                                        onOpenChapterInReels(firstChapter.id)
+                                    } else {
+                                        onOpenReels()
+                                    }
+                                },
+                                modifier = Modifier.fillMaxWidth()
                             )
                         }
-
-                        OutlinedButton(
-                            onClick = {
-                                haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
-                                onDismiss()
-                                val firstChapter = book.chapters.firstOrNull()
-                                if (firstChapter != null) {
-                                    onOpenChapterInReels(firstChapter.id)
-                                } else {
-                                    onOpenReels()
-                                }
-                            },
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(46.dp),
-                            shape = RoundedCornerShape(12.dp),
-                            border = BorderStroke(1.dp, Color(0x55FFFFFF)),
-                            colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.White)
+                    } else {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(SparkSpacing.rowGap)
                         ) {
-                            Icon(
-                                painter = painterResource(R.drawable.ic_book_filled_24),
-                                contentDescription = null,
-                                tint = Color.White,
-                                modifier = Modifier.size(16.dp)
+                            DetailAudioButton(
+                                hasPlayableAudio = hasPlayableAudio,
+                                isCurrentBookPlaying = isCurrentBookPlaying,
+                                isAudioBufferingNow = isAudioBufferingNow,
+                                isAudioPlayingNow = isAudioPlayingNow,
+                                onClick = {
+                                    haptics.tick()
+                                    handleBookAudioAction(
+                                        book = book,
+                                        audioPlaylist = audioPlaylist,
+                                        isCurrentBookPlaying = isCurrentBookPlaying,
+                                        isPaused = audioUi?.playing == false,
+                                        player = player,
+                                        onDismiss = onDismiss,
+                                        onOpenAudioPlayer = onOpenAudioPlayer
+                                    )
+                                },
+                                modifier = Modifier.weight(1f)
                             )
-                            Spacer(Modifier.width(6.dp))
-                            Text(
-                                text = "Read in Reels",
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = Color.White
+                            DetailReadButton(
+                                onClick = {
+                                    haptics.tick()
+                                    val firstChapter = book.chapters.firstOrNull()
+                                    if (firstChapter != null) {
+                                        onOpenChapterInReels(firstChapter.id)
+                                    } else {
+                                        onOpenReels()
+                                    }
+                                },
+                                modifier = Modifier.weight(1f)
                             )
                         }
                     }
 
-                    // Chapter List Section
-                    Spacer(Modifier.height(28.dp))
+                    Spacer(Modifier.height(22.dp))
+                    OrnamentalDivider(starColor = SparkPalette.Amber.copy(alpha = 0.65f))
+                    Spacer(Modifier.height(18.dp))
 
                     Text(
                         text = "Chapters & Recordings",
-                        fontFamily = Display,
-                        fontSize = 18.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = Color.White
+                        style = SparkType.cardTitle,
+                        color = SparkPalette.OnPage,
+                        modifier = Modifier.semantics { heading() }
                     )
-                    Spacer(Modifier.height(4.dp))
+                    Spacer(Modifier.height(SparkSpacing.labelGap))
                     Text(
                         text = "Listen to narration or read card summaries",
-                        fontSize = 11.5.sp,
-                        color = Color.White.copy(alpha = 0.70f)
+                        style = SparkType.meta,
+                        color = SparkPalette.OnPageDim
                     )
 
                     Spacer(Modifier.height(14.dp))
 
                     if (book.chapters.isEmpty()) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(Color(0x331A1817))
-                                .border(1.dp, Color(0x22FFFFFF), RoundedCornerShape(10.dp))
-                                .padding(20.dp),
-                            contentAlignment = Alignment.Center
+                        Surface(
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = SparkShapes.slab,
+                            color = SparkPalette.Raise1.copy(alpha = 0.6f),
+                            border = BorderStroke(1.dp, SparkPalette.Line.copy(alpha = 0.7f))
                         ) {
                             Text(
                                 text = "Full chapter summaries and audio being formatted.",
-                                fontSize = 12.sp,
-                                color = Color.White.copy(alpha = 0.70f),
-                                textAlign = TextAlign.Center
+                                style = SparkType.meta,
+                                color = SparkPalette.OnPageDim,
+                                textAlign = TextAlign.Center,
+                                modifier = Modifier.padding(20.dp)
                             )
                         }
                     } else {
@@ -1355,12 +1308,11 @@ private fun BookDetailDialog(
                         }
                     }
 
-                    Spacer(Modifier.height(40.dp))
+                    Spacer(Modifier.height(32.dp))
                 }
             }
 
-            // Floating Mini Audio Player when audio is active
-            if (hasAudio && player != null) {
+            if (hasActiveMiniPlayer && player != null) {
                 MiniAudioPlayer(
                     player = player,
                     onOpen = {
@@ -1370,10 +1322,204 @@ private fun BookDetailDialog(
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
                         .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 10.dp)
+                        .navigationBarsPadding()
+                        .padding(horizontal = SparkSpacing.cardInset, vertical = 10.dp)
                 )
             }
         }
+    }
+}
+
+@Composable
+private fun DetailCoverArtwork(
+    book: BookDto,
+    ambientColor: Color,
+    modifier: Modifier = Modifier
+) {
+    val context = LocalContext.current
+    Box(
+        modifier = modifier
+            .shadow(
+                elevation = 20.dp,
+                shape = SparkShapes.slab,
+                spotColor = ambientColor.copy(alpha = 0.8f)
+            )
+            .clip(SparkShapes.slab)
+            .background(SparkPalette.Raise1)
+            .border(1.dp, SparkPalette.OnPage.copy(alpha = 0.16f), SparkShapes.slab)
+    ) {
+        if (!book.coverUrl.isNullOrBlank()) {
+            AsyncImage(
+                model = ImageRequest.Builder(context)
+                    .data(book.coverUrl)
+                    .crossfade(true)
+                    .diskCachePolicy(CachePolicy.ENABLED)
+                    .memoryCachePolicy(CachePolicy.ENABLED)
+                    .networkCachePolicy(CachePolicy.ENABLED)
+                    .build(),
+                contentDescription = book.title,
+                contentScale = ContentScale.Fit,
+                modifier = Modifier.fillMaxSize()
+            )
+        } else {
+            ProceduralBookCover(
+                title = book.title,
+                author = book.author,
+                seedKey = book.id,
+                tier = CoverTier.FULL,
+                modifier = Modifier.fillMaxSize()
+            )
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun DetailHeroMeta(
+    book: BookDto,
+    centered: Boolean,
+    modifier: Modifier = Modifier
+) {
+    val align = if (centered) Alignment.CenterHorizontally else Alignment.Start
+    val textAlign = if (centered) TextAlign.Center else TextAlign.Start
+
+    Column(
+        modifier = modifier,
+        horizontalAlignment = align
+    ) {
+        Text(
+            text = book.title,
+            style = SparkType.cardTitle.copy(
+                fontFamily = SparkFont.Display,
+                fontSize = 22.sp,
+                lineHeight = 27.sp
+            ),
+            color = SparkPalette.OnPage,
+            textAlign = textAlign
+        )
+        Spacer(Modifier.height(SparkSpacing.labelGap))
+        Text(
+            text = "By ${book.author}",
+            style = SparkType.body.copy(fontSize = 14.sp),
+            color = SparkPalette.OnPageDim,
+            textAlign = textAlign
+        )
+        Spacer(Modifier.height(10.dp))
+
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(
+                space = 8.dp,
+                alignment = align
+            ),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            BadgePill(text = "Public Domain")
+            if (book.hasAudio) {
+                BadgePill(
+                    text = "Audio",
+                    iconRes = R.drawable.ic_headphones_16
+                )
+            } else {
+                BadgePill(text = "Text only")
+            }
+        }
+        if (book.chapterCount > 0) {
+            Spacer(Modifier.height(8.dp))
+            Text(
+                text = "${book.chapterCount} chapter${if (book.chapterCount != 1) "s" else ""} available",
+                style = SparkType.meta.tabular().copy(fontWeight = FontWeight.SemiBold),
+                color = SparkPalette.Amber,
+                textAlign = textAlign
+            )
+        }
+    }
+}
+
+@Composable
+private fun DetailAudioButton(
+    hasPlayableAudio: Boolean,
+    isCurrentBookPlaying: Boolean,
+    isAudioBufferingNow: Boolean,
+    isAudioPlayingNow: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val label = when {
+        !hasPlayableAudio -> "Text only"
+        isCurrentBookPlaying && isAudioBufferingNow -> "Buffering…"
+        isCurrentBookPlaying && isAudioPlayingNow -> "Playing"
+        isCurrentBookPlaying -> "Resume"
+        else -> "Play Audio"
+    }
+
+    Button(
+        onClick = onClick,
+        enabled = hasPlayableAudio,
+        modifier = modifier.heightIn(min = 48.dp),
+        shape = SparkShapes.slab,
+        colors = ButtonDefaults.buttonColors(
+            containerColor = SparkPalette.Amber,
+            contentColor = SparkPalette.OnAmber,
+            disabledContainerColor = SparkPalette.Raise2,
+            disabledContentColor = SparkPalette.Muted
+        )
+    ) {
+        when {
+            !hasPlayableAudio -> {
+                Icon(
+                    painter = painterResource(R.drawable.ic_book_outlined_24),
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
+            isAudioBufferingNow -> {
+                CircularProgressIndicator(
+                    modifier = Modifier.size(18.dp),
+                    color = SparkPalette.OnAmber,
+                    strokeWidth = 2.dp
+                )
+            }
+            else -> {
+                MorphingPlayPauseGlyph(
+                    isPlaying = isAudioPlayingNow,
+                    color = SparkPalette.OnAmber,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
+        }
+        Spacer(Modifier.width(8.dp))
+        Text(
+            text = label,
+            style = SparkType.meta.copy(fontSize = 13.sp, fontWeight = FontWeight.Bold)
+        )
+    }
+}
+
+@Composable
+private fun DetailReadButton(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    OutlinedButton(
+        onClick = onClick,
+        modifier = modifier.heightIn(min = 48.dp),
+        shape = SparkShapes.slab,
+        border = BorderStroke(1.dp, SparkPalette.Outline.copy(alpha = 0.6f)),
+        colors = ButtonDefaults.outlinedButtonColors(contentColor = SparkPalette.OnPage)
+    ) {
+        Icon(
+            painter = painterResource(R.drawable.ic_book_filled_24),
+            contentDescription = null,
+            tint = SparkPalette.OnPage,
+            modifier = Modifier.size(16.dp)
+        )
+        Spacer(Modifier.width(8.dp))
+        Text(
+            text = "Read in Reels",
+            style = SparkType.meta.copy(fontSize = 13.sp, fontWeight = FontWeight.SemiBold),
+            color = SparkPalette.OnPage
+        )
     }
 }
 
@@ -1385,65 +1531,86 @@ private fun ChapterRowItem(
     author: String,
     coverUrl: String?,
     player: AudioPlayerBox?,
-    playlist: List<com.spark.app.audio.PlaylistItem> = emptyList(),
+    playlist: List<PlaylistItem>,
     onDismiss: () -> Unit,
     onOpenAudioPlayer: () -> Unit,
     onOpenChapterInReels: (String) -> Unit
 ) {
-    val context = LocalContext.current
-    val haptics = LocalHapticFeedback.current
-
+    val haptics = rememberSparkHaptics()
     val audioUi by player?.state?.collectAsStateWithLifecycle() ?: remember { mutableStateOf(null) }
+    val hasChapterAudio = !chapter.audioUrl.isNullOrBlank() && player != null
+
     val isThisChapter = remember(audioUi, chapter) {
-        val currentUrl = audioUi?.url ?: ""
-        val chUrl = chapter.audioUrl ?: ""
-        if (currentUrl.isBlank() || chUrl.isBlank()) false
-        else {
+        val currentUrl = audioUi?.url.orEmpty()
+        val chUrl = chapter.audioUrl.orEmpty()
+        if (currentUrl.isBlank() || chUrl.isBlank()) {
+            false
+        } else {
             currentUrl == chUrl ||
-            currentUrl.endsWith(chUrl) ||
-            currentUrl.substringAfterLast("/").substringBefore("?") == chUrl.substringAfterLast("/").substringBefore("?")
+                currentUrl.endsWith(chUrl) ||
+                currentUrl.substringAfterLast("/").substringBefore("?") ==
+                chUrl.substringAfterLast("/").substringBefore("?")
         }
     }
     val isThisChapterPlaying = isThisChapter && (audioUi?.playing == true)
     val isThisChapterBuffering = isThisChapter && (audioUi?.buffering == true)
 
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
-            .background(Color(0x351A1817))
-            .border(1.dp, Color(0x28FFFFFF), RoundedCornerShape(12.dp))
-            .padding(14.dp)
+    val rowBorder = if (isThisChapter) {
+        SparkPalette.Amber.copy(alpha = 0.55f)
+    } else {
+        SparkPalette.Line.copy(alpha = 0.75f)
+    }
+    val rowBg = if (isThisChapter) {
+        SparkPalette.Raise2
+    } else {
+        SparkPalette.Raise1.copy(alpha = 0.85f)
+    }
+
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = SparkShapes.slab,
+        color = rowBg,
+        border = BorderStroke(1.dp, rowBorder)
     ) {
         Row(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            // Chapter Number Box
             Box(
                 modifier = Modifier
-                    .size(34.dp)
-                    .clip(CircleShape)
-                    .background(Color(0x44000000))
-                    .border(1.dp, Color(0x33FFFFFF), CircleShape),
+                    .size(36.dp)
+                    .clip(SparkShapes.pill)
+                    .background(SparkPalette.Ink.copy(alpha = 0.55f))
+                    .border(
+                        1.dp,
+                        if (isThisChapter) SparkPalette.Amber.copy(alpha = 0.5f) else SparkPalette.Line,
+                        SparkShapes.pill
+                    ),
                 contentAlignment = Alignment.Center
             ) {
-                Text(
-                    text = String.format("%02d", index),
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = Ember
-                )
+                if (isThisChapter) {
+                    EqualizerBars(
+                        isPlaying = isThisChapterPlaying,
+                        color = SparkPalette.Amber,
+                        modifier = Modifier.size(width = 18.dp, height = 14.dp)
+                    )
+                } else {
+                    Text(
+                        text = String.format(Locale.ROOT, "%02d", index),
+                        style = SparkType.meta.tabular().copy(fontWeight = FontWeight.Bold),
+                        color = SparkPalette.Amber
+                    )
+                }
             }
 
-            // Chapter Info
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = chapter.title,
-                    fontSize = 14.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = Color.White,
+                    style = SparkType.body.copy(fontSize = 14.sp, lineHeight = 19.sp, fontWeight = FontWeight.SemiBold),
+                    color = SparkPalette.OnPage,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -1451,100 +1618,136 @@ private fun ChapterRowItem(
                     Spacer(Modifier.height(2.dp))
                     Text(
                         text = chapter.actionLine,
-                        fontSize = 11.sp,
-                        color = Color.White.copy(alpha = 0.65f),
-                        maxLines = 1,
+                        style = SparkType.compactMeta,
+                        color = SparkPalette.OnPageDim,
+                        maxLines = 2,
                         overflow = TextOverflow.Ellipsis
+                    )
+                }
+                if (!hasChapterAudio) {
+                    Spacer(Modifier.height(2.dp))
+                    Text(
+                        text = "Text only",
+                        style = SparkType.compactMeta,
+                        color = SparkPalette.Muted
                     )
                 }
             }
 
-            // Action Buttons for this Chapter
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                // Play Chapter Audio Button
+            Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                // 48dp Play Chapter Audio target
                 Box(
                     modifier = Modifier
-                        .size(36.dp)
-                        .clip(CircleShape)
-                        .background(if (isThisChapterPlaying || isThisChapterBuffering) Ember else Color(0xFF242C38))
-                        .border(
-                            1.dp,
-                            if (isThisChapterPlaying || isThisChapterBuffering) Ember.copy(alpha = 0.8f) else Color(0x33FFFFFF),
-                            CircleShape
-                        )
-                        .clickable {
-                            haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
-                            if (isThisChapter && player != null) {
-                                if (!isThisChapterPlaying) {
-                                    player.toggle()
+                        .size(48.dp)
+                        .clip(SparkShapes.pill)
+                        .sparkPress(
+                            onClick = {
+                                haptics.tick()
+                                if (isThisChapter && player != null) {
+                                    if (!isThisChapterPlaying) {
+                                        player.toggle()
+                                    }
+                                    onDismiss()
+                                    onOpenAudioPlayer()
+                                } else if (!chapter.audioUrl.isNullOrBlank() && player != null) {
+                                    player.playUrl(
+                                        url = chapter.audioUrl,
+                                        title = chapter.title,
+                                        queue = playlist,
+                                        isBookPlayback = true,
+                                        coverUrl = coverUrl,
+                                        author = author,
+                                        bookTitle = bookTitle
+                                    )
+                                    onDismiss()
+                                    onOpenAudioPlayer()
                                 }
-                                onDismiss()
-                                onOpenAudioPlayer()
-                            } else if (!chapter.audioUrl.isNullOrBlank() && player != null) {
-                                player.playUrl(
-                                    url = chapter.audioUrl,
-                                    title = chapter.title,
-                                    queue = playlist,
-                                    isBookPlayback = true,
-                                    coverUrl = coverUrl,
-                                    author = author,
-                                    bookTitle = bookTitle
-                                )
-                                onDismiss()
-                                onOpenAudioPlayer()
-                            } else {
-                                Toast.makeText(
-                                    context,
-                                    "Playing audio for ${chapter.title}…",
-                                    Toast.LENGTH_SHORT
-                                ).show()
+                            },
+                            enabled = hasChapterAudio,
+                            shape = SparkShapes.pill,
+                            role = Role.Button,
+                            contentDescription = when {
+                                !hasChapterAudio -> "Text only chapter"
+                                isThisChapterPlaying -> "Pause chapter"
+                                else -> "Play chapter"
                             }
-                        },
+                        ),
                     contentAlignment = Alignment.Center
                 ) {
-                    if (isThisChapterBuffering) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(16.dp),
-                            color = Color(0xFF141210),
-                            strokeWidth = 2.dp
-                        )
-                    } else if (isThisChapterPlaying) {
-                        Icon(
-                            painter = painterResource(R.drawable.ic_pause),
-                            contentDescription = "Pause",
-                            tint = Color(0xFF141210),
-                            modifier = Modifier.size(16.dp)
-                        )
-                    } else {
-                        Icon(
-                            imageVector = Icons.Filled.PlayArrow,
-                            contentDescription = "Play chapter",
-                            tint = if (isThisChapter) Ember else Color.White,
-                            modifier = Modifier.size(18.dp).offset(x = 1.dp)
-                        )
+                    Box(
+                        modifier = Modifier
+                            .size(38.dp)
+                            .clip(SparkShapes.pill)
+                            .background(
+                                when {
+                                    isThisChapterPlaying || isThisChapterBuffering -> SparkPalette.Amber
+                                    hasChapterAudio -> SparkPalette.Raise3
+                                    else -> SparkPalette.Raise2.copy(alpha = 0.5f)
+                                }
+                            )
+                            .border(
+                                1.dp,
+                                if (isThisChapterPlaying || isThisChapterBuffering) {
+                                    SparkPalette.Amber
+                                } else {
+                                    SparkPalette.Line.copy(alpha = if (hasChapterAudio) 0.9f else 0.45f)
+                                },
+                                SparkShapes.pill
+                            ),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        if (isThisChapterBuffering) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(16.dp),
+                                color = SparkPalette.OnAmber,
+                                strokeWidth = 2.dp
+                            )
+                        } else {
+                            MorphingPlayPauseGlyph(
+                                isPlaying = isThisChapterPlaying,
+                                color = when {
+                                    isThisChapterPlaying -> SparkPalette.OnAmber
+                                    !hasChapterAudio -> SparkPalette.Muted.copy(alpha = 0.6f)
+                                    isThisChapter -> SparkPalette.Amber
+                                    else -> SparkPalette.OnPage
+                                },
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
                     }
                 }
 
-                // Read Chapter in Reels Button
+                // 48dp Read Chapter in Reels target
                 Box(
                     modifier = Modifier
-                        .size(36.dp)
-                        .clip(CircleShape)
-                        .background(Color(0x44000000))
-                        .border(1.dp, Color(0x33FFFFFF), CircleShape)
-                        .clickable {
-                            haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
-                            onDismiss()
-                            onOpenChapterInReels(chapter.id)
-                        },
+                        .size(48.dp)
+                        .clip(SparkShapes.pill)
+                        .sparkPress(
+                            onClick = {
+                                haptics.tick()
+                                onOpenChapterInReels(chapter.id)
+                            },
+                            shape = SparkShapes.pill,
+                            role = Role.Button,
+                            contentDescription = "Read chapter"
+                        ),
                     contentAlignment = Alignment.Center
                 ) {
-                    Icon(
-                        painter = painterResource(R.drawable.ic_book_filled_24),
-                        contentDescription = "Read chapter",
-                        tint = Color.White,
-                        modifier = Modifier.size(15.dp)
-                    )
+                    Box(
+                        modifier = Modifier
+                            .size(38.dp)
+                            .clip(SparkShapes.pill)
+                            .background(SparkPalette.Raise3)
+                            .border(1.dp, SparkPalette.Line, SparkShapes.pill),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            painter = painterResource(R.drawable.ic_book_filled_24),
+                            contentDescription = null,
+                            tint = SparkPalette.OnPage,
+                            modifier = Modifier.size(16.dp)
+                        )
+                    }
                 }
             }
         }
@@ -1552,19 +1755,73 @@ private fun ChapterRowItem(
 }
 
 @Composable
-private fun BadgePill(text: String) {
-    Box(
-        modifier = Modifier
-            .clip(RoundedCornerShape(6.dp))
-            .background(PaperDeep)
-            .border(0.5.dp, Line, RoundedCornerShape(6.dp))
-            .padding(horizontal = 8.dp, vertical = 3.dp)
+private fun BadgePill(
+    text: String,
+    iconRes: Int? = null
+) {
+    Surface(
+        shape = SparkShapes.notchedTag,
+        color = SparkPalette.Raise3,
+        border = BorderStroke(0.75.dp, SparkPalette.Line)
     ) {
-        Text(
-            text = text,
-            fontSize = 10.sp,
-            color = InkSoft,
-            fontWeight = FontWeight.Medium
-        )
+        Row(
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(5.dp)
+        ) {
+            if (iconRes != null) {
+                Icon(
+                    painter = painterResource(iconRes),
+                    contentDescription = null,
+                    tint = SparkPalette.Amber,
+                    modifier = Modifier.size(13.dp)
+                )
+            }
+            Text(
+                text = text,
+                style = SparkType.compactMeta,
+                color = SparkPalette.OnPageDim
+            )
+        }
     }
+}
+
+private fun handleBookAudioAction(
+    book: BookDto,
+    audioPlaylist: List<PlaylistItem>,
+    isCurrentBookPlaying: Boolean,
+    isPaused: Boolean,
+    player: AudioPlayerBox?,
+    onDismiss: () -> Unit,
+    onOpenAudioPlayer: () -> Unit
+) {
+    if (player == null) return
+    if (isCurrentBookPlaying) {
+        if (isPaused) {
+            player.toggle()
+        }
+        onDismiss()
+        onOpenAudioPlayer()
+    } else {
+        val firstAudioChapter = book.chapters.firstOrNull { !it.audioUrl.isNullOrBlank() }
+        val audioUrl = firstAudioChapter?.audioUrl ?: return
+        player.playUrl(
+            url = audioUrl,
+            title = firstAudioChapter.title,
+            queue = audioPlaylist,
+            isBookPlayback = true,
+            coverUrl = book.coverUrl,
+            author = book.author,
+            bookTitle = book.title
+        )
+        onDismiss()
+        onOpenAudioPlayer()
+    }
+}
+
+private fun clampLuminance(color: Color, maxV: Float = 0.55f): Color {
+    val hsv = FloatArray(3)
+    AndroidColor.colorToHSV(color.toArgb(), hsv)
+    hsv[2] = hsv[2].coerceAtMost(maxV)
+    return Color(AndroidColor.HSVToColor(hsv))
 }

@@ -31,7 +31,8 @@ data class PlaylistItem(
     val title: String,
     val coverUrl: String? = null,
     val author: String? = null,
-    val bookTitle: String? = null
+    val bookTitle: String? = null,
+    val seekStepSeconds: Int = AudioPlayerBox.SEEK_STEP_SECONDS
 )
 
 /** UI-facing playback state; one stream plays at a time. */
@@ -53,7 +54,8 @@ data class AudioUi(
     val isBookPlayback: Boolean = false,
     val coverUrl: String? = null,
     val author: String? = null,
-    val bookTitle: String? = null
+    val bookTitle: String? = null,
+    val seekStepSeconds: Int = AudioPlayerBox.SEEK_STEP_SECONDS
 )
 
 internal object AudioSessionCommands {
@@ -78,6 +80,11 @@ fun formatMinSec(ms: Long): String {
 }
 
 class AudioPlayerBox(context: Context) {
+
+    companion object {
+        const val SEEK_STEP_SECONDS = 15
+        const val SEEK_STEP_MS = 15_000L
+    }
 
     private val appContext = context.applicationContext
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -122,7 +129,10 @@ class AudioPlayerBox(context: Context) {
                     controller = try {
                         future.get()
                     } catch (_: Exception) {
-                        _state.value = AudioUi(failed = true)
+                        _state.value = AudioUi(
+                            failed = true,
+                            autoplay = _state.value.autoplay
+                        )
                         null
                     } ?: return@addListener
                     val connectedController = controller ?: return@addListener
@@ -169,10 +179,20 @@ class AudioPlayerBox(context: Context) {
                                 if (mediaItem == null) {
                                     if (connectedController.mediaItemCount == 0) {
                                         _state.value = AudioUi(
+                                            autoplay = _state.value.autoplay,
                                             sleepTimerRemainingMs = readSleepTimerRemainingMs()
                                         )
                                     }
                                     return
+                                }
+                                val newIndex = connectedController.currentMediaItemIndex
+                                if (playlist.isNotEmpty() && newIndex in playlist.indices) {
+                                    currentPlaylistIndex = newIndex
+                                    scheduleUpcomingChaptersPreload()
+                                }
+                                val newUrl = mediaItem.localConfiguration?.uri?.toString()
+                                if (!newUrl.isNullOrBlank()) {
+                                    preloadManager.onPlayingUrl(newUrl)
                                 }
                                 val meta = mediaItem.mediaMetadata
                                 val metaCover = meta.artworkUri?.toString()
@@ -180,9 +200,16 @@ class AudioPlayerBox(context: Context) {
                                 val metaBookTitle = meta.albumTitle?.toString()
                                 val isBook = this@AudioPlayerBox.isBookPlayback || !metaBookTitle.isNullOrBlank() || !metaCover.isNullOrBlank()
                                 this@AudioPlayerBox.isBookPlayback = isBook
+                                if (
+                                    reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO &&
+                                    isBook &&
+                                    !_state.value.autoplay
+                                ) {
+                                    connectedController.pause()
+                                }
                                 push {
                                     it.copy(
-                                        url = mediaItem.localConfiguration?.uri?.toString() ?: it.url,
+                                        url = newUrl ?: it.url,
                                         title = meta.title?.toString() ?: it.title,
                                         coverUrl = metaCover ?: it.coverUrl,
                                         author = metaAuthor ?: it.author,
@@ -194,6 +221,22 @@ class AudioPlayerBox(context: Context) {
                             }
                         }
                     )
+                    if (playlist.isEmpty() && connectedController.mediaItemCount > 1) {
+                        playlist = (0 until connectedController.mediaItemCount).mapNotNull { i ->
+                            val item = connectedController.getMediaItemAt(i)
+                            val uri = item.localConfiguration?.uri?.toString() ?: return@mapNotNull null
+                            val m = item.mediaMetadata
+                            PlaylistItem(
+                                url = uri,
+                                title = m.title?.toString() ?: "Chapter ${i + 1}",
+                                coverUrl = m.artworkUri?.toString(),
+                                author = m.artist?.toString(),
+                                bookTitle = m.albumTitle?.toString()
+                            )
+                        }
+                        currentPlaylistIndex = connectedController.currentMediaItemIndex
+                            .takeIf { it in playlist.indices } ?: -1
+                    }
                     val currentMediaItem = connectedController.currentMediaItem
                     if (currentMediaItem != null) {
                         val meta = currentMediaItem.mediaMetadata
@@ -263,7 +306,51 @@ class AudioPlayerBox(context: Context) {
         }
     }
 
-    /** Streams one chapter; replaces anything that played before. Supports passing a playlist queue for autoplay (Books section only). */
+    private fun PlaylistItem.toMediaItem(
+        fallbackCover: String? = null,
+        fallbackAuthor: String? = null,
+        fallbackBookTitle: String? = null
+    ): MediaItem {
+        val resolvedItemUrl = resolveAudioUrl(url)
+        val itemCover = coverUrl ?: fallbackCover
+        val itemAuthor = author ?: fallbackAuthor
+        val itemBookTitle = bookTitle ?: fallbackBookTitle
+        val metadataBuilder = MediaMetadata.Builder()
+            .setTitle(title)
+            .setArtist(itemAuthor ?: itemBookTitle ?: "SPARK")
+            .setAlbumTitle(itemBookTitle ?: "")
+        itemCover?.let { metadataBuilder.setArtworkUri(android.net.Uri.parse(it)) }
+        return MediaItem.Builder()
+            .setMediaId(resolvedItemUrl)
+            .setUri(resolvedItemUrl)
+            .setMediaMetadata(metadataBuilder.build())
+            .build()
+    }
+
+    /** Loads and starts playing a chapter queue at [startIndex], populating Media3's full playlist for lock-screen Next/Previous controls. */
+    fun playQueue(
+        queue: List<PlaylistItem>,
+        startIndex: Int = 0,
+        isBookPlayback: Boolean = true,
+        coverUrl: String? = null,
+        author: String? = null,
+        bookTitle: String? = null
+    ) {
+        if (queue.isEmpty()) return
+        val safeIndex = startIndex.coerceIn(0, queue.lastIndex)
+        val item = queue[safeIndex]
+        playUrl(
+            url = item.url,
+            title = item.title,
+            queue = queue,
+            isBookPlayback = isBookPlayback,
+            coverUrl = coverUrl ?: item.coverUrl,
+            author = author ?: item.author,
+            bookTitle = bookTitle ?: item.bookTitle
+        )
+    }
+
+    /** Streams one chapter; replaces anything that played before. Supports passing a playlist queue for autoplay and lock-screen chapter controls. */
     fun playUrl(
         url: String,
         title: String,
@@ -280,22 +367,17 @@ class AudioPlayerBox(context: Context) {
         var resolvedAuthor = author
         var resolvedBookTitle = bookTitle
 
-        if (isBookPlayback && !queue.isNullOrEmpty()) {
+        if (!queue.isNullOrEmpty()) {
             playlist = queue
             val idx = playlist.indexOfFirst {
                 it.url == url || it.url == resolvedUrl ||
-                it.url.substringAfterLast("/").substringBefore("?") == resolvedUrl.substringAfterLast("/").substringBefore("?")
+                    it.url.substringAfterLast("/").substringBefore("?") == resolvedUrl.substringAfterLast("/").substringBefore("?")
             }
             currentPlaylistIndex = if (idx != -1) idx else 0
-            if (idx != -1) {
-                val item = playlist[idx]
-                if (resolvedCover == null) resolvedCover = item.coverUrl
-                if (resolvedAuthor == null) resolvedAuthor = item.author
-                if (resolvedBookTitle == null) resolvedBookTitle = item.bookTitle
-            }
-        } else if (queue != null) {
-            playlist = queue
-            currentPlaylistIndex = playlist.indexOfFirst { it.url == url || it.url == resolvedUrl }
+            val item = playlist[currentPlaylistIndex]
+            if (resolvedCover == null) resolvedCover = item.coverUrl
+            if (resolvedAuthor == null) resolvedAuthor = item.author
+            if (resolvedBookTitle == null) resolvedBookTitle = item.bookTitle
         } else {
             playlist = emptyList()
             currentPlaylistIndex = -1
@@ -304,7 +386,7 @@ class AudioPlayerBox(context: Context) {
         val currentUrl = _state.value.url
         val isSameTrack = !currentUrl.isNullOrBlank() && (
             currentUrl == resolvedUrl || currentUrl == url ||
-            currentUrl.substringAfterLast("/").substringBefore("?") == resolvedUrl.substringAfterLast("/").substringBefore("?")
+                currentUrl.substringAfterLast("/").substringBefore("?") == resolvedUrl.substringAfterLast("/").substringBefore("?")
         )
 
         val c = controller
@@ -315,6 +397,15 @@ class AudioPlayerBox(context: Context) {
                 author = resolvedAuthor ?: _state.value.author,
                 bookTitle = resolvedBookTitle ?: _state.value.bookTitle
             )
+            // If a full queue was supplied while only a single item was loaded, upgrade Media3's playlist in place.
+            if (playlist.size > 1 && c.mediaItemCount != playlist.size && currentPlaylistIndex in playlist.indices) {
+                val resumePos = c.currentPosition.coerceAtLeast(0L)
+                val mediaItems = playlist.map {
+                    it.toMediaItem(resolvedCover, resolvedAuthor, resolvedBookTitle)
+                }
+                c.setMediaItems(mediaItems, currentPlaylistIndex, resumePos)
+                c.prepare()
+            }
             // Same track already loaded: do not reset position to 0ms; resume if paused
             if (!c.isPlaying) {
                 if (c.playbackState == Player.STATE_ENDED) c.seekTo(0L)
@@ -363,18 +454,26 @@ class AudioPlayerBox(context: Context) {
             author = resolvedAuthor,
             bookTitle = resolvedBookTitle
         )
-        val metadataBuilder = MediaMetadata.Builder()
-            .setTitle(title)
-            .setArtist(resolvedAuthor ?: resolvedBookTitle ?: "SPARK")
-            .setAlbumTitle(resolvedBookTitle ?: "")
-        resolvedCover?.let { metadataBuilder.setArtworkUri(android.net.Uri.parse(it)) }
+        if (playlist.isNotEmpty() && currentPlaylistIndex in playlist.indices) {
+            val mediaItems = playlist.map {
+                it.toMediaItem(resolvedCover, resolvedAuthor, resolvedBookTitle)
+            }
+            c.setMediaItems(mediaItems, currentPlaylistIndex, 0L)
+        } else {
+            val metadataBuilder = MediaMetadata.Builder()
+                .setTitle(title)
+                .setArtist(resolvedAuthor ?: resolvedBookTitle ?: "SPARK")
+                .setAlbumTitle(resolvedBookTitle ?: "")
+            resolvedCover?.let { metadataBuilder.setArtworkUri(android.net.Uri.parse(it)) }
 
-        c.setMediaItem(
-            MediaItem.Builder()
-                .setUri(resolvedUrl)
-                .setMediaMetadata(metadataBuilder.build())
-                .build()
-        )
+            c.setMediaItem(
+                MediaItem.Builder()
+                    .setMediaId(resolvedUrl)
+                    .setUri(resolvedUrl)
+                    .setMediaMetadata(metadataBuilder.build())
+                    .build()
+            )
+        }
         c.prepare()
         c.play()
         preloadManager.onPlayingUrl(resolvedUrl)
@@ -389,6 +488,28 @@ class AudioPlayerBox(context: Context) {
         if (playlist.isNotEmpty() && currentPlaylistIndex in 0 until (playlist.size - 1)) {
             val nextIndex = currentPlaylistIndex + 1
             val nextItem = playlist[nextIndex]
+            val c = controller
+            if (c != null && c.mediaItemCount == playlist.size && nextIndex < c.mediaItemCount) {
+                currentPlaylistIndex = nextIndex
+                val resolvedNextUrl = resolveAudioUrl(nextItem.url)
+                push {
+                    it.copy(
+                        url = resolvedNextUrl,
+                        title = nextItem.title,
+                        coverUrl = nextItem.coverUrl ?: it.coverUrl,
+                        author = nextItem.author ?: it.author,
+                        bookTitle = nextItem.bookTitle ?: it.bookTitle,
+                        buffering = true,
+                        failed = false
+                    )
+                }
+                c.seekToDefaultPosition(nextIndex)
+                c.prepare()
+                c.play()
+                preloadManager.onPlayingUrl(resolvedNextUrl)
+                scheduleUpcomingChaptersPreload()
+                return true
+            }
             currentPlaylistIndex = nextIndex
             playUrl(
                 url = nextItem.url,
@@ -440,6 +561,28 @@ class AudioPlayerBox(context: Context) {
         if (playlist.isNotEmpty() && currentPlaylistIndex > 0) {
             val prevIndex = currentPlaylistIndex - 1
             val prevItem = playlist[prevIndex]
+            val c = controller
+            if (c != null && c.mediaItemCount == playlist.size && prevIndex < c.mediaItemCount) {
+                currentPlaylistIndex = prevIndex
+                val resolvedPrevUrl = resolveAudioUrl(prevItem.url)
+                push {
+                    it.copy(
+                        url = resolvedPrevUrl,
+                        title = prevItem.title,
+                        coverUrl = prevItem.coverUrl ?: it.coverUrl,
+                        author = prevItem.author ?: it.author,
+                        bookTitle = prevItem.bookTitle ?: it.bookTitle,
+                        buffering = true,
+                        failed = false
+                    )
+                }
+                c.seekToDefaultPosition(prevIndex)
+                c.prepare()
+                c.play()
+                preloadManager.onPlayingUrl(resolvedPrevUrl)
+                scheduleUpcomingChaptersPreload()
+                return true
+            }
             currentPlaylistIndex = prevIndex
             playUrl(
                 url = prevItem.url,
@@ -464,6 +607,14 @@ class AudioPlayerBox(context: Context) {
         setAutoplay(!_state.value.autoplay)
     }
 
+    fun pause() {
+        val c = controller ?: return
+        if (c.isPlaying || c.playWhenReady) {
+            c.pause()
+            push { it.copy(playing = false, buffering = false) }
+        }
+    }
+
     fun toggle() {
         val c = controller ?: return
         if (c.isPlaying) {
@@ -486,6 +637,14 @@ class AudioPlayerBox(context: Context) {
 
     fun seekBy(deltaMs: Long) {
         seekTo((_state.value.positionMs + deltaMs).coerceAtLeast(0L))
+    }
+
+    fun skipBack15() {
+        seekBy(-SEEK_STEP_MS)
+    }
+
+    fun skipForward15() {
+        seekBy(SEEK_STEP_MS)
     }
 
     fun setPlaybackSpeed(speed: Float) {

@@ -11,34 +11,31 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
-import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -47,41 +44,40 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.platform.LocalHapticFeedback
-import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.spark.app.data.Card
-
-private val CanvasBackground = Color(0xFF0B0B0A)
-private val CardBackground = Color(0xFF1A1A18)
-private val GoldAccent = Color(0xFFF2B632)
-private val IvoryText = Color(0xFFF3F1EA)
-private val MutedText = Color(0xFFA3A29B)
-private val Paper = Color(0xFFF3F1EA)
-private val PaperSoft = Color(0xFFD2D0C6)
-private val Ember = Color(0xFFF2B632)
-private val EmberGlow = Color(0xFFF2B632)
-private val Display = FontFamily.Serif
+import com.spark.app.ui.theme.AnimatedCheckGlyph
+import com.spark.app.ui.theme.FiniteSealEmblem
+import com.spark.app.ui.theme.SparkMotion
+import com.spark.app.ui.theme.SparkPalette
+import com.spark.app.ui.theme.SparkShapes
+import com.spark.app.ui.theme.SparkSpacing
+import com.spark.app.ui.theme.SparkType
+import com.spark.app.ui.theme.rememberSparkHaptics
+import com.spark.app.ui.theme.sparkPress
+import com.spark.app.ui.theme.tabular
+import kotlinx.coroutines.launch
 
 @Composable
 fun DoneScreen(
@@ -91,28 +87,52 @@ fun DoneScreen(
     onCloseApp: () -> Unit,
     onReadAgain: () -> Unit = {},
     deckRefreshState: DeckRefreshState = DeckRefreshState.Idle,
+    elapsedMinutes: Int = 1,
+    topTopic: String? = null,
+    fallbackActionLine: String? = null,
+    bottomNavClearance: Dp = 84.dp,
     modifier: Modifier = Modifier
 ) {
     var showSaved by remember { mutableStateOf(false) }
     var actionDone by remember { mutableStateOf(false) }
-    val haptics = LocalHapticFeedback.current
+    var isClosing by remember { mutableStateOf(false) }
+    val haptics = rememberSparkHaptics()
+    val scope = rememberCoroutineScope()
 
-    val topAction = remember(savedCards) {
+    val topAction = remember(savedCards, fallbackActionLine) {
         savedCards.firstOrNull { it.actionLine.isNotBlank() }?.actionLine
+            ?: fallbackActionLine?.takeIf { it.isNotBlank() }
     }
 
-    // A short entrance cue; no haptic plays just because the limit was reached.
-    val starScale = remember { Animatable(0.3f) }
+    // 3-stage self-drawing finite seal (dial -> glow -> 8-point Spark star)
+    val sealProgress = remember { Animatable(0f) }
     val contentAlpha = remember { Animatable(0f) }
-    val contentTranslateY = remember { Animatable(24f) }
+    val contentTranslateY = remember { Animatable(18f) }
+    val holdStampProgress = remember { Animatable(0f) }
+
+    val closingScale by animateFloatAsState(
+        targetValue = if (isClosing) 0.95f else 1f,
+        animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing),
+        label = "doneCloseScale"
+    )
+    val closingAlpha by animateFloatAsState(
+        targetValue = if (isClosing) 0.25f else 1f,
+        animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing),
+        label = "doneCloseAlpha"
+    )
 
     LaunchedEffect(Unit) {
-        starScale.animateTo(
+        sealProgress.animateTo(
+            targetValue = 0.38f,
+            animationSpec = tween(durationMillis = 260, easing = FastOutSlowInEasing)
+        )
+        sealProgress.animateTo(
+            targetValue = 0.72f,
+            animationSpec = tween(durationMillis = 280, easing = FastOutSlowInEasing)
+        )
+        sealProgress.animateTo(
             targetValue = 1f,
-            animationSpec = spring(
-                dampingRatio = Spring.DampingRatioNoBouncy,
-                stiffness = Spring.StiffnessMediumLow
-            )
+            animationSpec = tween(durationMillis = 360, easing = FastOutSlowInEasing)
         )
     }
 
@@ -136,32 +156,34 @@ fun DoneScreen(
     Box(
         modifier = modifier
             .fillMaxSize()
-            .background(CanvasBackground)
+            .background(SparkPalette.Page)
+            .statusBarsPadding()
+            .navigationBarsPadding()
+            .graphicsLayer {
+                scaleX = closingScale
+                scaleY = closingScale
+                alpha = closingAlpha
+            }
     ) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(horizontal = 24.dp, vertical = 20.dp)
-                .verticalScroll(rememberScrollState()),
+                .verticalScroll(rememberScrollState())
+                .padding(
+                    start = SparkSpacing.pageGutter,
+                    end = SparkSpacing.pageGutter,
+                    top = 20.dp,
+                    bottom = bottomNavClearance
+                ),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center
         ) {
-            Spacer(modifier = Modifier.height(16.dp))
+            FiniteSealEmblem(
+                progress = sealProgress.value,
+                modifier = Modifier.size(96.dp)
+            )
 
-            // Celebratory Spark Starburst Emblem
-            Box(
-                modifier = Modifier
-                    .size(96.dp)
-                    .graphicsLayer {
-                        scaleX = starScale.value
-                        scaleY = starScale.value
-                    },
-                contentAlignment = Alignment.Center
-            ) {
-                CelebrationEmblem()
-            }
-
-            Spacer(modifier = Modifier.height(20.dp))
+            Spacer(modifier = Modifier.height(18.dp))
 
             Column(
                 modifier = Modifier.graphicsLayer {
@@ -172,24 +194,20 @@ fun DoneScreen(
             ) {
                 Text(
                     text = "SESSION COMPLETE",
-                    fontSize = 11.sp,
-                    letterSpacing = 2.0.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = Ember
+                    style = SparkType.kicker,
+                    color = SparkPalette.Amber
                 )
 
                 Spacer(modifier = Modifier.height(6.dp))
 
                 Text(
                     text = "You're done.",
-                    fontFamily = Display,
-                    fontSize = 34.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = PaperSoft,
+                    style = SparkType.homeHeadline,
+                    color = SparkPalette.OnPage,
                     modifier = Modifier.semantics { heading() }
                 )
 
-                Spacer(modifier = Modifier.height(10.dp))
+                Spacer(modifier = Modifier.height(8.dp))
 
                 Text(
                     text = when (reason) {
@@ -197,96 +215,227 @@ fun DoneScreen(
                         FinishReason.TIME_LIMIT -> "Time's up for this focus session."
                         else -> "You digested the entire stack of ideas."
                     },
-                    fontSize = 14.sp,
-                    lineHeight = 20.sp,
-                    color = Paper.copy(alpha = 0.75f),
+                    style = SparkType.body,
+                    color = SparkPalette.OnPageDim,
                     textAlign = TextAlign.Center,
-                    modifier = Modifier.padding(horizontal = 16.dp)
+                    modifier = Modifier.padding(horizontal = 12.dp)
                 )
 
-                Spacer(modifier = Modifier.height(22.dp))
+                Spacer(modifier = Modifier.height(18.dp))
 
-                // Stats Chips Row
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    verticalAlignment = Alignment.CenterVertically
+                // Calm Session Receipt
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = SparkShapes.card,
+                    color = SparkPalette.Raise1,
+                    border = BorderStroke(1.dp, SparkPalette.Line.copy(alpha = 0.7f))
                 ) {
-                    MetricChip(
-                        icon = "✓",
-                        label = "$seenCount read",
-                        accent = false
-                    )
-                    MetricChip(
-                        icon = "★",
-                        label = "${savedCards.size} saved",
-                        accent = savedCards.isNotEmpty()
-                    )
-                }
-
-                Spacer(modifier = Modifier.height(26.dp))
-
-                // Action Callout Card (if present)
-                if (topAction != null) {
-                    Box(
+                    Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clip(RoundedCornerShape(18.dp))
-                            .background(Paper.copy(alpha = 0.08f))
-                            .border(1.dp, Paper.copy(alpha = 0.16f), RoundedCornerShape(18.dp))
-                            .padding(16.dp)
+                            .padding(horizontal = 16.dp, vertical = 14.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
                     ) {
-                        Column {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceEvenly,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            ReceiptStat(
+                                value = "$seenCount read",
+                                caption = "Cards",
+                                accent = false
+                            )
+                            ReceiptDivider()
+                            ReceiptStat(
+                                value = "${elapsedMinutes.coerceAtLeast(1)}m",
+                                caption = "Focus",
+                                accent = false
+                            )
+                            ReceiptDivider()
+                            ReceiptStat(
+                                value = "${savedCards.size} saved",
+                                caption = "Kept",
+                                accent = savedCards.isNotEmpty()
+                            )
+                        }
+
+                        if (!topTopic.isNullOrBlank()) {
+                            Spacer(modifier = Modifier.height(10.dp))
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(1.dp)
+                                    .background(SparkPalette.Line.copy(alpha = 0.55f))
+                            )
+                            Spacer(modifier = Modifier.height(10.dp))
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.Center
+                            ) {
+                                Text(
+                                    text = "MAIN THREAD · ",
+                                    style = SparkType.kicker,
+                                    color = SparkPalette.Muted
+                                )
+                                Text(
+                                    text = topTopic,
+                                    style = SparkType.meta,
+                                    color = SparkPalette.Sand,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(18.dp))
+
+                // Action Commitment Card (saved action or fallback from seen cards)
+                if (topAction != null) {
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = SparkShapes.card,
+                        color = SparkPalette.Raise2,
+                        border = BorderStroke(
+                            1.dp,
+                            if (actionDone) SparkPalette.Teal.copy(alpha = 0.55f)
+                            else SparkPalette.Line.copy(alpha = 0.8f)
+                        )
+                    ) {
+                        Column(modifier = Modifier.padding(16.dp)) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Box(
                                     modifier = Modifier
                                         .size(6.dp)
                                         .clip(CircleShape)
-                                        .background(Ember)
+                                        .background(if (actionDone) SparkPalette.Teal else SparkPalette.Amber)
                                 )
                                 Spacer(Modifier.width(8.dp))
                                 Text(
                                     text = "YOUR EXPERIMENT TODAY",
-                                    fontSize = 12.sp,
-                                    letterSpacing = 0.8.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = Ember
+                                    style = SparkType.kicker,
+                                    color = if (actionDone) SparkPalette.Teal else SparkPalette.Amber
                                 )
                             }
                             Spacer(Modifier.height(8.dp))
                             Text(
                                 text = topAction,
-                                fontSize = 14.sp,
-                                lineHeight = 21.sp,
-                                color = PaperSoft
+                                style = SparkType.body,
+                                color = SparkPalette.OnPage
                             )
                             Spacer(Modifier.height(12.dp))
-                            Row(
+
+                            // Tactile hold-to-stamp or tap-accessible commitment pill
+                            Box(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .heightIn(min = 48.dp)
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .background(if (actionDone) Ember.copy(alpha = 0.2f) else Paper.copy(alpha = 0.12f))
-                                    .toggleable(
-                                        value = actionDone,
-                                        role = Role.Checkbox
-                                    ) { checked ->
-                                        actionDone = checked
-                                        haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                                    .defaultMinSize(minHeight = 48.dp)
+                                    .clip(SparkShapes.slab)
+                                    .background(
+                                        if (actionDone) SparkPalette.TealContainer
+                                        else SparkPalette.Raise3
+                                    )
+                                    .border(
+                                        1.dp,
+                                        if (actionDone) SparkPalette.Teal.copy(alpha = 0.6f)
+                                        else SparkPalette.Line,
+                                        SparkShapes.slab
+                                    )
+                                    .pointerInput(actionDone) {
+                                        detectTapGestures(
+                                            onTap = {
+                                                val next = !actionDone
+                                                actionDone = next
+                                                if (next) haptics.confirm() else haptics.tick()
+                                                scope.launch {
+                                                    holdStampProgress.snapTo(if (next) 1f else 0f)
+                                                }
+                                            },
+                                            onPress = {
+                                                if (!actionDone) {
+                                                    val fillJob = scope.launch {
+                                                        holdStampProgress.animateTo(
+                                                            targetValue = 1f,
+                                                            animationSpec = tween(durationMillis = 550)
+                                                        )
+                                                        actionDone = true
+                                                        haptics.confirm()
+                                                    }
+                                                    try {
+                                                        tryAwaitRelease()
+                                                    } finally {
+                                                        if (!actionDone) {
+                                                            fillJob.cancel()
+                                                            scope.launch {
+                                                                holdStampProgress.animateTo(
+                                                                    0f,
+                                                                    animationSpec = tween(140)
+                                                                )
+                                                            }
+                                                        }
+                                                    }
+                                                } else {
+                                                    tryAwaitRelease()
+                                                }
+                                            }
+                                        )
                                     }
-                                    .padding(vertical = 10.dp, horizontal = 12.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.Center
+                                    .semantics(mergeDescendants = true) {
+                                        role = Role.Checkbox
+                                        stateDescription = if (actionDone) "Committed" else "Not committed"
+                                        contentDescription = if (actionDone) {
+                                            "Committed to do this today"
+                                        } else {
+                                            "Commit to this action today"
+                                        }
+                                        onClick {
+                                            actionDone = !actionDone
+                                            if (actionDone) haptics.confirm() else haptics.tick()
+                                            true
+                                        }
+                                    }
                             ) {
-                                Text(
-                                    text = if (actionDone) "✓ Committed to do this today!" else "Commit to this action today",
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = if (actionDone) EmberGlow else PaperSoft
-                                )
+                                if (!actionDone && holdStampProgress.value > 0.01f) {
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth(holdStampProgress.value.coerceIn(0f, 1f))
+                                            .matchParentSize()
+                                            .background(SparkPalette.Amber.copy(alpha = 0.22f))
+                                    )
+                                }
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .defaultMinSize(minHeight = 48.dp)
+                                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.Center
+                                ) {
+                                    if (actionDone) {
+                                        AnimatedCheckGlyph(
+                                            visible = true,
+                                            color = SparkPalette.Teal,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                        Spacer(Modifier.width(8.dp))
+                                    }
+                                    Text(
+                                        text = if (actionDone) {
+                                            "Committed to do this today"
+                                        } else {
+                                            "Commit to this action today"
+                                        },
+                                        style = SparkType.meta,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = if (actionDone) SparkPalette.OnTealContainer else SparkPalette.OnPage
+                                    )
+                                }
                             }
                         }
                     }
-                    Spacer(modifier = Modifier.height(20.dp))
+                    Spacer(modifier = Modifier.height(16.dp))
                 }
 
                 // Saved Cards Accordion
@@ -295,15 +444,18 @@ fun DoneScreen(
                         modifier = Modifier
                             .fillMaxWidth()
                             .heightIn(min = 48.dp)
-                            .clip(RoundedCornerShape(14.dp))
-                            .background(Paper.copy(alpha = 0.06f))
-                            .clickable(role = Role.Button) {
-                                showSaved = !showSaved
-                                haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
-                            }
-                            .semantics(mergeDescendants = true) {
+                            .clip(SparkShapes.slab)
+                            .background(SparkPalette.Raise1)
+                            .border(1.dp, SparkPalette.Line.copy(alpha = 0.65f), SparkShapes.slab)
+                            .sparkPress(
+                                onClick = {
+                                    showSaved = !showSaved
+                                    haptics.tick()
+                                },
+                                shape = SparkShapes.slab,
+                                role = Role.Button,
                                 stateDescription = if (showSaved) "Expanded" else "Collapsed"
-                            }
+                            )
                             .padding(horizontal = 16.dp, vertical = 12.dp)
                     ) {
                         Row(
@@ -313,22 +465,21 @@ fun DoneScreen(
                         ) {
                             Text(
                                 text = if (showSaved) "Hide saved ideas" else "Review saved ideas (${savedCards.size})",
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.Medium,
-                                color = PaperSoft
+                                style = SparkType.meta,
+                                color = SparkPalette.OnPage
                             )
                             Text(
                                 text = if (showSaved) "▲" else "▼",
-                                fontSize = 11.sp,
-                                color = Paper.copy(alpha = 0.6f)
+                                style = SparkType.compactMeta,
+                                color = SparkPalette.Muted
                             )
                         }
                     }
 
                     AnimatedVisibility(
                         visible = showSaved,
-                        enter = fadeIn() + expandVertically(),
-                        exit = fadeOut() + shrinkVertically()
+                        enter = fadeIn(tween(SparkMotion.FadeInMs)) + expandVertically(),
+                        exit = fadeOut(tween(SparkMotion.FadeOutMs)) + shrinkVertically()
                     ) {
                         Column(
                             modifier = Modifier
@@ -344,23 +495,22 @@ fun DoneScreen(
                                 ) {
                                     Text(
                                         text = "★",
-                                        fontSize = 12.sp,
-                                        color = Ember,
+                                        style = SparkType.meta,
+                                        color = SparkPalette.Amber,
                                         modifier = Modifier.padding(top = 2.dp, end = 8.dp)
                                     )
                                     Column {
                                         Text(
                                             text = card.title,
-                                            fontSize = 14.sp,
+                                            style = SparkType.meta,
                                             fontWeight = FontWeight.SemiBold,
-                                            color = PaperSoft
+                                            color = SparkPalette.OnPage
                                         )
                                         if (card.actionLine.isNotBlank()) {
                                             Text(
                                                 text = card.actionLine,
-                                                fontSize = 13.sp,
-                                                lineHeight = 19.sp,
-                                                color = Paper.copy(alpha = 0.65f)
+                                                style = SparkType.compactMeta,
+                                                color = SparkPalette.OnPageDim
                                             )
                                         }
                                     }
@@ -374,20 +524,24 @@ fun DoneScreen(
 
                 OutlinedButton(
                     onClick = {
-                        haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                        haptics.tick()
                         onReadAgain()
                     },
                     enabled = deckRefreshState !is DeckRefreshState.Refreshing,
                     modifier = Modifier
                         .fillMaxWidth()
                         .heightIn(min = 50.dp),
-                    shape = RoundedCornerShape(100.dp)
+                    shape = SparkShapes.pill,
+                    border = BorderStroke(1.dp, SparkPalette.Line),
+                    colors = ButtonDefaults.outlinedButtonColors(
+                        contentColor = SparkPalette.OnPage
+                    )
                 ) {
                     if (deckRefreshState is DeckRefreshState.Refreshing) {
                         CircularProgressIndicator(
                             modifier = Modifier.size(16.dp),
                             strokeWidth = 2.dp,
-                            color = PaperSoft
+                            color = SparkPalette.Amber
                         )
                         Spacer(Modifier.width(9.dp))
                     }
@@ -397,6 +551,7 @@ fun DoneScreen(
                         } else {
                             "Read this deck again"
                         },
+                        style = SparkType.meta,
                         fontWeight = FontWeight.SemiBold,
                         fontSize = 14.sp
                     )
@@ -405,8 +560,8 @@ fun DoneScreen(
                 when (val refresh = deckRefreshState) {
                     is DeckRefreshState.Failed -> Text(
                         text = refresh.message,
-                        fontSize = 12.sp,
-                        color = EmberGlow,
+                        style = SparkType.meta,
+                        color = SparkPalette.Clay,
                         textAlign = TextAlign.Center,
                         modifier = Modifier
                             .fillMaxWidth()
@@ -415,8 +570,8 @@ fun DoneScreen(
                     )
                     is DeckRefreshState.NoCards -> Text(
                         text = "No cards are available to read again right now.",
-                        fontSize = 12.sp,
-                        color = Paper.copy(alpha = 0.7f),
+                        style = SparkType.meta,
+                        color = SparkPalette.OnPageDim,
                         textAlign = TextAlign.Center,
                         modifier = Modifier
                             .fillMaxWidth()
@@ -426,25 +581,26 @@ fun DoneScreen(
                     else -> Unit
                 }
 
-                Spacer(modifier = Modifier.height(14.dp))
+                Spacer(modifier = Modifier.height(12.dp))
 
-                // Primary Exit Button
                 Button(
                     onClick = {
-                        haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                        isClosing = true
+                        haptics.confirm()
                         onCloseApp()
                     },
                     modifier = Modifier
                         .fillMaxWidth()
                         .heightIn(min = 50.dp),
-                    shape = RoundedCornerShape(100.dp),
+                    shape = SparkShapes.pill,
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = GoldAccent,
-                        contentColor = CardBackground
+                        containerColor = SparkPalette.Amber,
+                        contentColor = SparkPalette.OnAmber
                     )
                 ) {
                     Text(
                         text = "Close app",
+                        style = SparkType.meta,
                         fontWeight = FontWeight.Bold,
                         fontSize = 14.sp
                     )
@@ -454,101 +610,44 @@ fun DoneScreen(
 
                 Text(
                     text = "Finite by design · No infinite feed · You're in control",
-                    fontSize = 12.sp,
-                    letterSpacing = 0.3.sp,
-                    color = Paper.copy(alpha = 0.45f)
+                    style = SparkType.compactMeta,
+                    color = SparkPalette.Muted,
+                    textAlign = TextAlign.Center
                 )
-
-                Spacer(modifier = Modifier.height(16.dp))
             }
         }
     }
 }
 
 @Composable
-private fun MetricChip(
-    icon: String,
-    label: String,
+private fun ReceiptStat(
+    value: String,
+    caption: String,
     accent: Boolean
 ) {
-    Row(
-        modifier = Modifier
-            .clip(RoundedCornerShape(100.dp))
-            .background(if (accent) Ember.copy(alpha = 0.18f) else Paper.copy(alpha = 0.08f))
-            .border(
-                1.dp,
-                if (accent) Ember.copy(alpha = 0.5f) else Paper.copy(alpha = 0.18f),
-                RoundedCornerShape(100.dp)
-            )
-            .padding(horizontal = 14.dp, vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
         Text(
-            text = icon,
-            fontSize = 12.sp,
-            color = if (accent) Ember else Paper.copy(alpha = 0.8f),
-            fontWeight = FontWeight.Bold
+            text = value,
+            style = SparkType.meta.tabular(),
+            fontWeight = FontWeight.SemiBold,
+            fontSize = 14.sp,
+            color = if (accent) SparkPalette.Amber else SparkPalette.OnPage
         )
-        Spacer(Modifier.width(6.dp))
+        Spacer(modifier = Modifier.height(2.dp))
         Text(
-            text = label,
-            fontSize = 12.sp,
-            fontWeight = FontWeight.Medium,
-            color = if (accent) PaperSoft else Paper.copy(alpha = 0.8f)
+            text = caption,
+            style = SparkType.compactMeta,
+            color = SparkPalette.Muted
         )
     }
 }
 
-/** Draws an authentic geometric golden Spark star with a radiant halo. */
 @Composable
-private fun CelebrationEmblem() {
-    Canvas(modifier = Modifier.fillMaxSize()) {
-        val center = Offset(size.width / 2f, size.height / 2f)
-        val outerRadius = size.width * 0.44f
-        val innerRadius = size.width * 0.18f
-
-        // Soft outer ambient halo
-        drawCircle(
-            brush = Brush.radialGradient(
-                listOf(Ember.copy(alpha = 0.25f), Color.Transparent),
-                center = center,
-                radius = size.width * 0.5f
-            ),
-            radius = size.width * 0.5f,
-            center = center
-        )
-
-        // Delicate ring outline
-        drawCircle(
-            color = Ember.copy(alpha = 0.4f),
-            radius = outerRadius * 0.95f,
-            center = center,
-            style = Stroke(width = 1.2.dp.toPx())
-        )
-
-        // 8-Point geometric Spark Star
-        val path = Path()
-        val points = 8
-        val step = Math.PI / points
-        for (i in 0 until (points * 2)) {
-            val r = if (i % 2 == 0) outerRadius * 0.82f else innerRadius
-            val angle = i * step - Math.PI / 2
-            val x = (center.x + r * kotlin.math.cos(angle)).toFloat()
-            val y = (center.y + r * kotlin.math.sin(angle)).toFloat()
-            if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
-        }
-        path.close()
-
-        drawPath(
-            path = path,
-            color = Ember
-        )
-
-        // Inner glowing core
-        drawCircle(
-            color = PaperSoft,
-            radius = innerRadius * 0.45f,
-            center = center
-        )
-    }
+private fun ReceiptDivider() {
+    Box(
+        modifier = Modifier
+            .width(1.dp)
+            .height(26.dp)
+            .background(SparkPalette.Line.copy(alpha = 0.65f))
+    )
 }

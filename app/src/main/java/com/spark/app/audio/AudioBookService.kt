@@ -5,6 +5,7 @@
 // Streams only — no audio is stored on the device (AGENTS.md 1.7).
 package com.spark.app.audio
 
+import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.os.Bundle
@@ -22,6 +23,7 @@ import androidx.media3.session.SessionError
 import androidx.media3.session.SessionResult
 import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
+import com.spark.app.MainActivity
 
 @UnstableApi
 class AudioBookService : MediaSessionService() {
@@ -75,6 +77,8 @@ class AudioBookService : MediaSessionService() {
 
         val player = ExoPlayer.Builder(this)
             .setMediaSourceFactory(mediaSourceFactory)
+            .setSeekBackIncrementMs(SEEK_INCREMENT_MS)
+            .setSeekForwardIncrementMs(SEEK_INCREMENT_MS)
             .setAudioAttributes(
                 AudioAttributes.Builder()
                     .setUsage(C.USAGE_MEDIA)
@@ -86,11 +90,25 @@ class AudioBookService : MediaSessionService() {
             .setWakeMode(C.WAKE_MODE_NETWORK) // keep streaming with screen off
             .build()
         this.player = player
+        val sessionActivityIntent = Intent(this, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+        }
+        val sessionActivityPendingIntent = PendingIntent.getActivity(
+            this,
+            0,
+            sessionActivityIntent,
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+        )
         mediaSession = MediaSession.Builder(this, player)
             .setCallback(sessionCallback)
+            .setSessionActivity(sessionActivityPendingIntent)
             .build()
         val savedEndAt = audioPreferences.getLong(AudioSessionCommands.SLEEP_END_AT_KEY, 0L)
         if (savedEndAt > 0L) setSleepTimerEndAt(savedEndAt)
+    }
+
+    private companion object {
+        const val SEEK_INCREMENT_MS = 15_000L
     }
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? {
@@ -114,6 +132,7 @@ class AudioBookService : MediaSessionService() {
         SparkAudioCache.release()
         mediaSession?.release()
         mediaSession = null
+        player?.release()
         player = null
         super.onDestroy()
     }

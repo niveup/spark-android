@@ -51,20 +51,77 @@ object SubtitleRepository {
         if (sentences.isEmpty()) return emptyList()
 
         val totalMs = parseMinSecPlusMs(durationLabel ?: "3:00").coerceAtLeast(60_000L)
-        val perSentenceMs = totalMs / sentences.size
+        val durations = allocateCueDurations(sentences, totalMs, MIN_FALLBACK_CUE_MS)
+        var cursorMs = 0L
         return sentences.mapIndexed { idx, text ->
+            val startMs = cursorMs
+            val endMs = startMs + durations[idx]
+            cursorMs = endMs
             SubtitleCueDto(
-                startMs = idx * perSentenceMs,
-                endMs = (idx + 1) * perSentenceMs,
+                startMs = startMs,
+                endMs = endMs,
                 text = text
             )
         }
     }
 
+    private const val MIN_FALLBACK_CUE_MS = 1200L
+
+    internal fun allocateCueDurations(
+        sentences: List<String>,
+        totalMs: Long,
+        minCueMs: Long = MIN_FALLBACK_CUE_MS
+    ): List<Long> {
+        if (sentences.isEmpty()) return emptyList()
+        if (totalMs <= sentences.size.toLong() * minCueMs) {
+            return List(sentences.size) { minCueMs }
+        }
+
+        val weights = sentences.map { it.length.toLong().coerceAtLeast(1L) }
+        val durations = LongArray(sentences.size)
+        val pinned = BooleanArray(sentences.size)
+        var remainingMs = totalMs
+        var remainingWeight = weights.sum()
+
+        while (true) {
+            var pinnedAny = false
+            for (i in sentences.indices) {
+                if (pinned[i]) continue
+                val share = (remainingMs * weights[i]) / remainingWeight
+                if (share < minCueMs) {
+                    durations[i] = minCueMs
+                    pinned[i] = true
+                    remainingMs -= minCueMs
+                    remainingWeight -= weights[i]
+                    pinnedAny = true
+                }
+            }
+            if (!pinnedAny) break
+        }
+
+        val lastUnpinned = sentences.indices.lastOrNull { !pinned[it] }
+        if (lastUnpinned != null && remainingWeight > 0L) {
+            var allocated = 0L
+            for (i in sentences.indices) {
+                if (pinned[i]) continue
+                if (i == lastUnpinned) {
+                    durations[i] = (remainingMs - allocated).coerceAtLeast(minCueMs)
+                } else {
+                    val share = ((remainingMs * weights[i]) / remainingWeight).coerceAtLeast(minCueMs)
+                    durations[i] = share
+                    allocated += share
+                }
+            }
+        }
+        return durations.toList()
+    }
+
     private fun parseMinSecPlusMs(label: String): Long {
-        val parts = label.split(":")
-        val minutes = parts.getOrNull(parts.lastIndex - 1)?.toLongOrNull() ?: return 0
-        val seconds = parts.lastOrNull()?.toLongOrNull() ?: return 0
-        return (minutes * 60 + seconds) * 1000
+        val parts = label.split(":").mapNotNull { it.trim().toLongOrNull() }
+        return when (parts.size) {
+            2 -> (parts[0] * 60 + parts[1]) * 1000L
+            3 -> (parts[0] * 3600 + parts[1] * 60 + parts[2]) * 1000L
+            else -> 0L
+        }
     }
 }

@@ -11,6 +11,8 @@ import com.spark.app.data.remote.SessionRequest
 import com.spark.app.data.remote.SparkApi
 import com.spark.app.sync.TokenReader
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -18,6 +20,8 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import retrofit2.HttpException
 import java.io.IOException
+import java.util.UUID
+import kotlin.random.Random
 
 sealed interface DeckRefreshState {
     data object Idle : DeckRefreshState
@@ -40,7 +44,9 @@ sealed interface FeedUiState {
         /** True when the deck came from the Room cache (server unreachable). */
         val offline: Boolean = false,
         /** Changes only when a new server deck replaces the current one. */
-        val deckGeneration: Long = 0L
+        val deckGeneration: Long = 0L,
+        /** True while additional cursor pages are still being loaded. */
+        val hasMore: Boolean = false
     ) : FeedUiState
 }
 
@@ -208,10 +214,19 @@ class FeedViewModel(
      * "refill mode": saved first, then previously read). Used by the empty
      * state's button when the 30-day no-repeat rule has nothing left to serve.
      */
-    fun load(refill: Boolean = false, onDeckReplaced: () -> Unit = {}) {
+    fun load(
+        refill: Boolean = false,
+        forceReplace: Boolean = false,
+        offlineOnly: Boolean = false,
+        beforeFetch: suspend () -> Unit = {},
+        onDeckReplaced: () -> Unit = {}
+    ) {
         loadInternal(
             refill = refill,
             isDeckRefresh = false,
+            forceReplace = forceReplace,
+            offlineOnly = offlineOnly,
+            beforeFetch = beforeFetch,
             onDeckReplaced = onDeckReplaced
         )
     }
@@ -219,21 +234,26 @@ class FeedViewModel(
     /** Re-request the deck with seen cards eligible, then start the session from its first card. */
     fun refreshDeck(
         onDeckReplaced: () -> Unit = {},
-        offlineOnly: Boolean = false
+        offlineOnly: Boolean = false,
+        beforeFetch: suspend () -> Unit = {}
     ) {
         loadInternal(
             refill = true,
             isDeckRefresh = true,
-            onDeckReplaced = onDeckReplaced,
-            offlineOnly = offlineOnly
+            forceReplace = true,
+            offlineOnly = offlineOnly,
+            beforeFetch = beforeFetch,
+            onDeckReplaced = onDeckReplaced
         )
     }
 
     private fun loadInternal(
         refill: Boolean,
         isDeckRefresh: Boolean,
+        forceReplace: Boolean = false,
         onDeckReplaced: () -> Unit,
-        offlineOnly: Boolean = false
+        offlineOnly: Boolean = false,
+        beforeFetch: suspend () -> Unit = {}
     ) {
         loadJob?.cancel()
         val attemptId = if (isDeckRefresh) ++refreshAttemptId else 0L
@@ -246,13 +266,14 @@ class FeedViewModel(
             val cardLimit = settings.cardLimit
             val minuteLimit = settings.minuteLimit
             val startedAt = SystemClock.elapsedRealtime()
+            val mixSeed = Random.nextLong()
 
             if (offlineOnly) {
                 // An explicit offline refresh should use Room immediately instead
                 // of waiting for the network connect timeout before falling back.
                 val cachedCards = feedItemsToCards(offline.feedDtos())
                 val currentCards = (_state.value as? FeedUiState.Content)?.cards.orEmpty()
-                val restartCards = cachedCards.ifEmpty { currentCards }
+                val restartCards = FeedMixer.mix(cachedCards.ifEmpty { currentCards }, mixSeed)
                 if (restartCards.isEmpty()) {
                     val message = "Couldn't connect, and there isn't a saved deck to restart yet."
                     if (_state.value !is FeedUiState.Content) {
@@ -271,15 +292,16 @@ class FeedViewModel(
                 val newDeckGeneration = ++deckGeneration
                 _state.value = FeedUiState.Content(
                     cards = withPinnedCard(restartCards),
-                    cardLimit = cardLimit,
+                    cardLimit = restartCards.size,
                     minuteLimit = minuteLimit,
                     startedAtElapsedMs = startedAt,
                     offline = true,
-                    deckGeneration = newDeckGeneration
+                    deckGeneration = newDeckGeneration,
+                    hasMore = false
                 )
                 if (isDeckRefresh) {
                     _deckRefreshState.value = DeckRefreshState.RestartedOffline(
-                        minOf(restartCards.size, cardLimit),
+                        restartCards.size,
                         attemptId
                     )
                 }
@@ -296,16 +318,17 @@ class FeedViewModel(
             // 1. Fast cache-first (stale-while-revalidate): If we have cached cards in Room
             // and we're not forcing a refill, immediately show the cached cards so the UI renders
             // instantaneously (<10ms) without blocking on network.
-            if (!refill && _state.value !is FeedUiState.Content) {
+            if (!refill && !forceReplace && _state.value !is FeedUiState.Content) {
                 val cached = offline.feedDtos()
-                val cachedCards = feedItemsToCards(cached)
+                val cachedCards = FeedMixer.mix(feedItemsToCards(cached), mixSeed)
                 if (cachedCards.isNotEmpty()) {
                     _state.value = FeedUiState.Content(
                         cards = cachedCards,
-                        cardLimit = cardLimit,
+                        cardLimit = cachedCards.size,
                         minuteLimit = minuteLimit,
                         startedAtElapsedMs = startedAt,
-                        offline = true
+                        offline = true,
+                        hasMore = false
                     )
                 } else {
                     _state.value = FeedUiState.Loading
@@ -314,49 +337,160 @@ class FeedViewModel(
                 _state.value = FeedUiState.Loading
             }
 
+            // Flush pending seen/interaction updates before ranking the fresh deck.
+            beforeFetch()
+
+            // Fresh deterministic seed per load so closing/reopening Reels serves a fresh order.
+            val sessionSeed = UUID.randomUUID().toString()
+
             // 2. Open the server session concurrently. Feed fetching never waits for this.
             openedSessionId = null
             sessionClosed = false
             sessionJob = launch {
-                openedSessionId = openSession(token, cardLimit, minuteLimit)
+                openedSessionId = openSession(token, PAGE_SIZE, minuteLimit)
             }
 
-            // 3. Fetch the fresh ranked deck from the API.
+            // 3. Fetch unseen cards first AND full library concurrently so unseen cards
+            // always lead, followed by a fresh mix of seen cards when unseen runs out.
             try {
-                val page = api.feed(
-                    "Bearer $token",
-                    limit = cardLimit,
-                    sessionId = openedSessionId,
-                    excludeSeen = !refill
+                val (unseenPage1, allPage1) = coroutineScope {
+                    val unseenDeferred = async {
+                        api.feed(
+                            "Bearer $token",
+                            limit = PAGE_SIZE,
+                            sessionId = sessionSeed,
+                            excludeSeen = true
+                        )
+                    }
+                    val allDeferred = async {
+                        api.feed(
+                            "Bearer $token",
+                            limit = PAGE_SIZE,
+                            sessionId = sessionSeed,
+                            excludeSeen = false
+                        )
+                    }
+                    unseenDeferred.await() to allDeferred.await()
+                }
+
+                val allDtos = (unseenPage1.data + allPage1.data)
+                    .distinctBy { it.id }
+                    .toMutableList()
+                val unseenCards = FeedMixer.mix(feedItemsToCards(unseenPage1.data), mixSeed)
+                val unseenIds = unseenCards.mapTo(HashSet()) { it.id }
+                val seenFallbackCards = FeedMixer.mix(
+                    feedItemsToCards(allPage1.data).filterNot { it.id in unseenIds },
+                    mixSeed xor 0x9E3779B9L
                 )
-                val cards = feedItemsToCards(page.data)
+                val firstPageCards = if (unseenPage1.nextCursor == null) {
+                    unseenCards + seenFallbackCards
+                } else {
+                    unseenCards
+                }
+                var bufferedSeenCards = if (unseenPage1.nextCursor != null) seenFallbackCards else emptyList()
+
                 onDeckReplaced()
                 val newDeckGeneration = ++deckGeneration
+                var unseenCursor = unseenPage1.nextCursor
+                var allCursor = allPage1.nextCursor
 
-                // 4. Update the UI state immediately.
-                _state.value = if (cards.isEmpty()) {
+                // 4. Update the UI state immediately with page 1.
+                _state.value = if (firstPageCards.isEmpty()) {
                     FeedUiState.Empty
                 } else {
                     FeedUiState.Content(
-                        cards = withPinnedCard(cards),
-                        cardLimit = cardLimit,
+                        cards = withPinnedCard(firstPageCards),
+                        cardLimit = firstPageCards.size,
                         minuteLimit = minuteLimit,
                         startedAtElapsedMs = startedAt,
                         offline = false,
-                        deckGeneration = newDeckGeneration
+                        deckGeneration = newDeckGeneration,
+                        hasMore = unseenCursor != null || allCursor != null || bufferedSeenCards.isNotEmpty()
                     )
                 }
-                if (isDeckRefresh) {
-                    _deckRefreshState.value = if (cards.isEmpty()) {
+                if (isDeckRefresh && unseenCursor == null && allCursor == null) {
+                    _deckRefreshState.value = if (firstPageCards.isEmpty()) {
                         DeckRefreshState.NoCards(attemptId)
                     } else {
-                        DeckRefreshState.Refreshed(cards.size, attemptId)
+                        DeckRefreshState.Refreshed(firstPageCards.size, attemptId)
                     }
                 }
 
-                // 5. Asynchronously refresh the Room offline cache without delaying the UI.
+                // 5. Load any remaining cursor pages seamlessly (all unseen pages before any seen cards).
+                while (unseenCursor != null || bufferedSeenCards.isNotEmpty() || allCursor != null) {
+                    val moreUnseen = if (unseenCursor != null) {
+                        api.feed(
+                            "Bearer $token",
+                            limit = PAGE_SIZE,
+                            cursor = unseenCursor,
+                            sessionId = sessionSeed,
+                            excludeSeen = true
+                        )
+                    } else null
+                    val moreAll = if (unseenCursor == null && allCursor != null) {
+                        api.feed(
+                            "Bearer $token",
+                            limit = PAGE_SIZE,
+                            cursor = allCursor,
+                            sessionId = sessionSeed,
+                            excludeSeen = false
+                        )
+                    } else null
+
+                    if (moreUnseen != null) {
+                        unseenCursor = moreUnseen.nextCursor
+                        val extraUnseenDtos = moreUnseen.data
+                        if (extraUnseenDtos.isEmpty() && unseenCursor == null && bufferedSeenCards.isEmpty() && allCursor == null) break
+                        allDtos.addAll(extraUnseenDtos)
+                        val extraUnseenCards = FeedMixer.mix(feedItemsToCards(extraUnseenDtos), Random.nextLong())
+                        val cur = _state.value as? FeedUiState.Content
+                        if (cur != null && cur.deckGeneration == newDeckGeneration) {
+                            val existingIds = cur.cards.mapTo(HashSet()) { it.id }
+                            val toAppend = extraUnseenCards.filter { it.id !in existingIds }
+                            val flushedSeen = if (unseenCursor == null && bufferedSeenCards.isNotEmpty()) {
+                                val buf = bufferedSeenCards.filter { it.id !in existingIds && toAppend.none { u -> u.id == it.id } }
+                                bufferedSeenCards = emptyList()
+                                buf
+                            } else emptyList()
+                            val merged = cur.cards + toAppend + flushedSeen
+                            _state.value = cur.copy(
+                                cards = merged,
+                                cardLimit = merged.size,
+                                hasMore = unseenCursor != null || allCursor != null || bufferedSeenCards.isNotEmpty()
+                            )
+                        }
+                    } else {
+                        allCursor = moreAll?.nextCursor
+                        val extraAllDtos = moreAll?.data.orEmpty()
+                        allDtos.addAll(extraAllDtos)
+                        val extraSeenCards = FeedMixer.mix(feedItemsToCards(extraAllDtos), Random.nextLong())
+                        val cur = _state.value as? FeedUiState.Content
+                        if (cur != null && cur.deckGeneration == newDeckGeneration) {
+                            val existingIds = cur.cards.mapTo(HashSet()) { it.id }
+                            val combined = (bufferedSeenCards + extraSeenCards).filter { it.id !in existingIds }
+                            bufferedSeenCards = emptyList()
+                            val merged = cur.cards + combined
+                            _state.value = cur.copy(
+                                cards = merged,
+                                cardLimit = merged.size,
+                                hasMore = allCursor != null
+                            )
+                        }
+                        if (extraAllDtos.isEmpty() && bufferedSeenCards.isEmpty()) break
+                    }
+                }
+                if (isDeckRefresh) {
+                    val finalCount = (_state.value as? FeedUiState.Content)?.cards?.size ?: 0
+                    _deckRefreshState.value = if (finalCount == 0) {
+                        DeckRefreshState.NoCards(attemptId)
+                    } else {
+                        DeckRefreshState.Refreshed(finalCount, attemptId)
+                    }
+                }
+
+                // 6. Asynchronously refresh the Room offline cache with the full deck.
                 launch {
-                    offline.saveFeed(page.data)
+                    offline.saveFeed(allDtos.distinctBy { it.id })
                 }
             } catch (e: HttpException) {
                 val message = if (e.code() == 401) {
@@ -369,38 +503,40 @@ class FeedViewModel(
                 }
                 if (isDeckRefresh) _deckRefreshState.value = DeckRefreshState.Failed(message, attemptId)
             } catch (_: IOException) {
-                if (isDeckRefresh) {
-                    // An offline refresh can still restart the last local deck.
-                    // Prefer Room's snapshot, then the deck already visible in memory.
+                if (isDeckRefresh || forceReplace) {
+                    // An offline refresh / re-open still serves a freshly mixed local deck.
                     val cachedCards = feedItemsToCards(offline.feedDtos())
                     val currentCards = (_state.value as? FeedUiState.Content)?.cards.orEmpty()
-                    val restartCards = cachedCards.ifEmpty { currentCards }
+                    val restartCards = FeedMixer.mix(cachedCards.ifEmpty { currentCards }, mixSeed)
                     if (restartCards.isNotEmpty()) {
                         val newDeckGeneration = ++deckGeneration
                         onDeckReplaced()
                         _state.value = FeedUiState.Content(
-                            cards = restartCards,
-                            cardLimit = cardLimit,
+                            cards = withPinnedCard(restartCards),
+                            cardLimit = restartCards.size,
                             minuteLimit = minuteLimit,
                             startedAtElapsedMs = startedAt,
                             offline = true,
-                            deckGeneration = newDeckGeneration
+                            deckGeneration = newDeckGeneration,
+                            hasMore = false
                         )
-                        _deckRefreshState.value = DeckRefreshState.RestartedOffline(
-                            minOf(restartCards.size, cardLimit),
-                            attemptId
-                        )
+                        if (isDeckRefresh) {
+                            _deckRefreshState.value = DeckRefreshState.RestartedOffline(
+                                restartCards.size,
+                                attemptId
+                            )
+                        }
                     } else {
                         val message = "Couldn't connect, and there isn't a saved deck to restart yet."
                         if (_state.value !is FeedUiState.Content) {
                             _state.value = FeedUiState.Error(message)
                         }
-                        _deckRefreshState.value = DeckRefreshState.Failed(message, attemptId)
+                        if (isDeckRefresh) _deckRefreshState.value = DeckRefreshState.Failed(message, attemptId)
                     }
                 } else if (_state.value !is FeedUiState.Content) {
                     // If the server is unreachable before any content appears, fall back to Room.
                     val cached = offline.feedDtos()
-                    val cards = feedItemsToCards(cached)
+                    val cards = FeedMixer.mix(feedItemsToCards(cached), mixSeed)
                     _state.value = if (cards.isEmpty()) {
                         FeedUiState.Error(
                             "Couldn't connect to SPARK. Check your internet connection and try again."
@@ -408,10 +544,11 @@ class FeedViewModel(
                     } else {
                         FeedUiState.Content(
                             withPinnedCard(cards),
-                            cardLimit,
+                            cards.size,
                             minuteLimit,
                             startedAt,
-                            offline = true
+                            offline = true,
+                            hasMore = false
                         )
                     }
                 }
@@ -453,6 +590,8 @@ class FeedViewModel(
         }
 
     private companion object {
+        /** Max page size accepted by GET /api/mobile/v1/feed. */
+        const val PAGE_SIZE = 50
         /** How long the "offline deck instead" notice stays on screen. */
         const val NOTICE_MS = 5_000L
     }

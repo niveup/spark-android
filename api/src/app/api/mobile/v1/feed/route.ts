@@ -38,8 +38,8 @@ export async function GET(req: Request) {
   ]);
   const statesById = new Map(states.map((s) => [s.itemId, s]));
 
-  // excludeSeen=false is refill mode: seen cards are eligible again (saved
-  // first), which is what the app's "Read them again" button asks for.
+  // excludeSeen=false is refill mode: seen cards are eligible again while
+  // keeping the balanced quote/book/audio mix from rankFeed.
   let ranked = rankFeed(items, statesById, q.sessionId ?? authed.tokenHash, !q.excludeSeen);
   if (q.topics) {
     const boost = new Set(q.topics.split(",").map((t) => t.trim()).filter(Boolean));
@@ -50,15 +50,6 @@ export async function GET(req: Request) {
         return ab - bb;
       });
     }
-  }
-  if (!q.excludeSeen) {
-    // Refill mode: seen items may reappear (saved first).
-    const seenFirst = [...ranked].sort((a, b) => {
-      const as = statesById.get(a.id)?.saved ? 0 : 1;
-      const bs = statesById.get(b.id)?.saved ? 0 : 1;
-      return as - bs;
-    });
-    ranked = seenFirst;
   }
 
   const offset = decodeCursor(q.cursor ?? null);

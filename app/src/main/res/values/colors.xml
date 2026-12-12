@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- Matches Paper ground in ui/theme/Theme.kt and all tabs -->
-    <color name="spark_window">#F4EFE5</color>
-    <color name="ic_launcher_background">#0E0E11</color>
+    <!-- Matches SparkPalette.Page ground in ui/theme/Theme.kt -->
+    <color name="spark_window">#121110</color>
+    <color name="ic_launcher_background">#0E0D0C</color>
 </resources>

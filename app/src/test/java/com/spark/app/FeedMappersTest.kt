@@ -4,9 +4,12 @@ import com.spark.app.data.CardType
 import com.spark.app.data.remote.BookRef
 import com.spark.app.data.remote.FeedItemDto
 import com.spark.app.data.remote.QuizDto
+import com.spark.app.feed.cleanCardMarkdown
 import com.spark.app.feed.durationLabelOf
 import com.spark.app.feed.feedItemToCard
 import com.spark.app.feed.feedItemsToCards
+import com.spark.app.feed.parseBookAuthor
+import com.spark.app.feed.parseBookTitle
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -143,5 +146,37 @@ class FeedMappersTest {
         assertEquals("5:11", card?.durationLabel)
         assertEquals("https://archive.org/download/a.mp3", card?.audioUrl)
         assertNull(feedItemToCard(item(type = "quote"))?.audioUrl)
+    }
+
+    @Test
+    fun `cleanCardMarkdown strips markdown syntax cleanly`() {
+        val raw = "### Key Idea\nFocus on **deep work** and *deliberate* [practice](https://example.com) with `daily` notes."
+        assertEquals(
+            "Focus on deep work and deliberate practice with daily notes.",
+            cleanCardMarkdown(raw)
+        )
+        assertEquals("", cleanCardMarkdown("   "))
+    }
+
+    @Test
+    fun `parseBookTitle and parseBookAuthor preserve hyphenated titles`() {
+        assertEquals(
+            "Thinking - Fast and Slow",
+            parseBookTitle("Thinking - Fast and Slow — Daniel Kahneman")
+        )
+        assertEquals(
+            "Daniel Kahneman",
+            parseBookAuthor("Thinking - Fast and Slow — Daniel Kahneman")
+        )
+        assertEquals(
+            "Thinking - Fast and Slow",
+            parseBookTitle("Thinking - Fast and Slow - Daniel Kahneman")
+        )
+        assertEquals(
+            "Daniel Kahneman",
+            parseBookAuthor("Thinking - Fast and Slow - Daniel Kahneman")
+        )
+        assertEquals("Catch-22", parseBookTitle("Catch-22"))
+        assertEquals("", parseBookAuthor("Catch-22"))
     }
 }

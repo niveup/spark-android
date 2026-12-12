@@ -2,9 +2,13 @@ package com.spark.app.home
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
@@ -14,7 +18,6 @@ import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -27,6 +30,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -35,6 +39,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -43,14 +49,11 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material3.Icon
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -58,134 +61,84 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
-import coil.compose.AsyncImage
-import coil.request.ImageRequest
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.ColorFilter
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.platform.LocalLocale
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.progressBarRangeInfo
-import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.tooling.preview.Preview
-import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.spark.app.data.Card
-import com.spark.app.ui.OfflineConnectivityButton
-import com.spark.app.data.CardType
+import coil.compose.AsyncImage
+import coil.request.ImageRequest
 import com.spark.app.R
+import com.spark.app.data.Card
+import com.spark.app.data.CardType
+import com.spark.app.feed.cleanCardMarkdown
+import com.spark.app.feed.parseBookAuthor
+import com.spark.app.feed.parseBookTitle
+import com.spark.app.ui.OfflineConnectivityButton
+import com.spark.app.ui.theme.CardAtmosphere
+import com.spark.app.ui.theme.CoverTier
+import com.spark.app.ui.theme.ProceduralBookCover
+import com.spark.app.ui.theme.SparkFont
+import com.spark.app.ui.theme.SparkMotion
+import com.spark.app.ui.theme.SparkPalette
+import com.spark.app.ui.theme.SparkShapes
 import com.spark.app.ui.theme.SparkSpacing
-import com.spark.app.ui.theme.SparkType
+import com.spark.app.ui.theme.SparkStarGlyph
 import com.spark.app.ui.theme.SparkTheme
+import com.spark.app.ui.theme.SparkType
+import com.spark.app.ui.theme.atmosphere
+import com.spark.app.ui.theme.cardTypeIconRes
+import com.spark.app.ui.theme.editorialAtmosphere
+import com.spark.app.ui.theme.rememberSparkHaptics
+import com.spark.app.ui.theme.sparkPress
+import com.spark.app.ui.theme.tabular
+import com.spark.app.ui.theme.timeOfDayIconRes
+import com.spark.app.ui.theme.topicIconRes
 import java.time.LocalDate
+import java.time.LocalTime
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
 /*
- * Home uses the shared charcoal surfaces, warm paper text, forest reading card,
- * and amber action color. Display text uses Android's platform serif.
- *
- * Interactions use short, quiet press feedback. The tab transition owns screen
- * movement; the Home content itself stays still so it is ready when selected.
+ * Home uses SPARK's warm charcoal surfaces, paper ink, forest reading card,
+ * and amber action color with Fraunces display typography and Inter UI text.
  */
 
-private val Page = Color(0xFF121110)
-private val Paper = Color(0xFFECE6E0)
-private val PaperDeep = Color(0xFF242220)
-private val CardBg = Color(0xFF1A1817)
-private val Ink = Color(0xFFECE6E0)
-private val InkSoft = Color(0xFFCFC7BE)
-private val Line = Color(0xFF49433D)
-private val Ember = Color(0xFFFFB454)
-private val Forest = Color(0xFF214A36)
-private val ForestDeep = Color(0xFF0E0D0C)
-private val SageSoft = Color(0xFF1E4F42)
-private val SageAccent = Color(0xFFA6D8C4)
-
-private val Display = FontFamily.Serif
-private val Sans = FontFamily.SansSerif
-
-private val Gutter = SparkSpacing.pageGutter
-
-private val KickerStyle = SparkType.kicker
-private val HeadlineStyle = SparkType.homeHeadline
-private val CardTitleStyle = SparkType.cardTitle
-private val QuoteStyle = SparkType.quote
-private val QuoteSmallStyle = SparkType.quoteSmall
-private val BodyStyle = SparkType.body
-private val TinyStyle = SparkType.compactMeta
-
-/**
- * A small, quiet press response for Home actions. The spring settles without
- * overshoot so a fast sequence of taps stays calm and predictable.
- */
-@Composable
-private fun Modifier.pressFeedback(
-    scaleDown: Float = 0.98f,
-    enabled: Boolean = true,
-    role: Role = Role.Button,
-    contentDescription: String? = null,
-    onClick: () -> Unit
-): Modifier {
-    val interaction = remember { MutableInteractionSource() }
-    val pressed by interaction.collectIsPressedAsState()
-    val haptics = LocalHapticFeedback.current
-    val scale by animateFloatAsState(
-        targetValue = if (pressed && enabled) scaleDown else 1f,
-        animationSpec = spring(
-            dampingRatio = Spring.DampingRatioNoBouncy,
-            stiffness = Spring.StiffnessMedium
-        ),
-        label = "homePressScale"
-    )
-
-    return this
-        .graphicsLayer {
-            scaleX = scale
-            scaleY = scale
-        }
-        .clickable(
-            interactionSource = interaction,
-            indication = null,
-            enabled = enabled,
-            role = role,
-            onClick = {
-                haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
-                onClick()
-            }
-        )
-        .then(
-            if (contentDescription != null) {
-                Modifier.semantics(mergeDescendants = true) {
-                    this.contentDescription = contentDescription
-                    this.role = role
-                }
-            } else Modifier
-        )
-}
+private val QuoteCardAtmosphere = CardAtmosphere(
+    base = SparkPalette.Forest,
+    glow = SparkPalette.Amber.copy(alpha = 0.11f),
+    border = SparkPalette.Teal.copy(alpha = 0.22f),
+    pillBg = SparkPalette.OnPage.copy(alpha = 0.10f),
+    pillText = SparkPalette.OnPage,
+    accent = SparkPalette.Amber
+)
 
 @Composable
 fun HomeScreen(
@@ -204,21 +157,33 @@ fun HomeScreen(
     bottomClearance: Dp = 100.dp,
     onOpenReels: () -> Unit,
     onOpenSaved: () -> Unit,
-    onOpenMe: () -> Unit = {}
+    onOpenMe: () -> Unit = {},
+    reviewCards: List<Card> = emptyList(),
+    onOpenReviewCard: (Card) -> Unit = {},
+    onRefreshDeck: (() -> Unit)? = null,
 ) {
     val locale = LocalLocale.current.platformLocale
     val today = remember(locale) { LocalDate.now() }
     val dateLabel = remember(today, locale) {
         today.format(DateTimeFormatter.ofPattern("EEEE, MMMM d", locale))
     }
+    val hour = remember(today) { LocalTime.now().hour }
+    val todIconRes = remember(hour) { timeOfDayIconRes(hour) }
+    val todBand = remember(hour) {
+        val normalized = ((hour % 24) + 24) % 24
+        when (normalized) {
+            in 5..11 -> 0 // morning: warm amber
+            in 12..17 -> 1 // afternoon: soft sand
+            else -> 2 // evening: deep forest-amber
+        }
+    }
+
     val sessionTotal = when {
         deckSize == null || deckSize <= 0 -> 0
         else -> deckSize.coerceAtMost(cardLimit)
     }
     val fraction = if (sessionTotal <= 0) 0f else (seenCount.toFloat() / sessionTotal).coerceIn(0f, 1f)
 
-    // The session bar fills with a soft spring, so starting the day has a
-    // little give instead of jumping straight to its width.
     val animatedFraction by animateFloatAsState(
         targetValue = fraction,
         animationSpec = spring(
@@ -228,85 +193,206 @@ fun HomeScreen(
         label = "sessionProgress"
     )
 
-    Column(
+    val scrollState = rememberScrollState()
+    val density = LocalDensity.current
+    val collapseRangePx = remember(density) { with(density) { 88.dp.toPx() } }
+    val scrollProgress = (scrollState.value / collapseRangePx).coerceIn(0f, 1f)
+    val dividerAlpha = (scrollProgress * 2.4f).coerceIn(0f, 1f) * 0.8f
+
+    Box(
         modifier = modifier
             .fillMaxSize()
-            .background(Page)
+            .background(SparkPalette.Page)
+            .drawBehind {
+                val center = Offset(size.width * 0.16f, size.height * 0.08f)
+                val radius = size.width * 0.85f
+                val glowColors = when (todBand) {
+                    0 -> listOf(
+                        SparkPalette.Amber.copy(alpha = 0.13f),
+                        Color.Transparent
+                    )
+                    1 -> listOf(
+                        SparkPalette.Sand.copy(alpha = 0.10f),
+                        Color.Transparent
+                    )
+                    else -> listOf(
+                        SparkPalette.Forest.copy(alpha = 0.26f),
+                        SparkPalette.Amber.copy(alpha = 0.06f),
+                        Color.Transparent
+                    )
+                }
+                drawRect(
+                    brush = Brush.radialGradient(
+                        colors = glowColors,
+                        center = center,
+                        radius = radius
+                    )
+                )
+            }
             .statusBarsPadding()
-            .verticalScroll(rememberScrollState())
     ) {
-        Column(modifier = Modifier.padding(horizontal = Gutter)) {
-            // Lifted a few pixels higher for a tighter, cleaner top header anchor
-            Spacer(Modifier.height(6.dp))
-
+        Column(modifier = Modifier.fillMaxSize()) {
             HomeHeader(
                 savedCount = savedCount,
                 offline = offline,
+                collapseProgress = scrollProgress,
                 onRetryConnection = onRetryConnection,
                 onOpenMe = onOpenMe,
-                onOpenSaved = onOpenSaved
+                onOpenSaved = onOpenSaved,
+                modifier = Modifier.padding(horizontal = SparkSpacing.pageGutter)
             )
 
-            Spacer(Modifier.height(20.dp))
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(1.dp)
+                    .background(SparkPalette.Line.copy(alpha = dividerAlpha))
+            )
 
-            Lede(dateLabel = dateLabel)
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .verticalScroll(scrollState)
+                    .padding(horizontal = SparkSpacing.pageGutter)
+            ) {
+                Spacer(Modifier.height(12.dp))
 
-            Spacer(Modifier.height(20.dp))
+                Lede(
+                    dateLabel = dateLabel,
+                    todIconRes = todIconRes,
+                    todAccent = when (todBand) {
+                        0 -> SparkPalette.Amber
+                        1 -> SparkPalette.Sand
+                        else -> SparkPalette.Teal
+                    },
+                    modifier = Modifier.graphicsLayer {
+                        alpha = 1f - scrollProgress * 0.72f
+                        val scale = 1f - scrollProgress * 0.04f
+                        scaleX = scale
+                        scaleY = scale
+                        translationY = -scrollProgress * 12f
+                    }
+                )
 
-            if (deckSize == null) {
-                HomeStateBlock(
-                    title = "Loading your deck",
-                    message = "Your reading deck will appear here as soon as it’s ready.",
-                    loading = true
-                )
-            } else if (deckErrorMessage != null) {
-                HomeStateBlock(
-                    title = "Your deck couldn’t load",
-                    message = deckErrorMessage,
-                    actionLabel = if (onRetryDeck != null) "Try again" else null,
-                    onAction = onRetryDeck
-                )
-            } else if (deckSize == 0) {
-                HomeStateBlock(
-                    title = "No cards in the deck",
-                    message = "Refresh your deck from Me when you’re ready.",
-                    actionLabel = "Open Me",
-                    onAction = onOpenMe
-                )
-            } else if (nextCard != null) {
-                SectionHead(
-                    title = "Today’s pick",
-                    action = "Your shelf",
-                    onAction = onOpenSaved
-                )
-                Spacer(Modifier.height(SparkSpacing.rowGap))
-                PickCard(
-                    card = nextCard,
-                    fraction = animatedFraction,
-                    seenCount = seenCount,
-                    total = sessionTotal,
-                    minuteLimit = minuteLimit,
-                    onClick = onOpenReels
-                )
-            } else {
-                HomeStateBlock(
-                    title = "You’re done for now",
-                    message = "Your session limit is reached. Save an idea to revisit, or come back later.",
-                    actionLabel = "Review saved ideas",
-                    onAction = onOpenSaved
-                )
+                Spacer(Modifier.height(20.dp))
+
+                if (deckSize == null) {
+                    SectionHead(
+                        title = "Today’s pick",
+                        action = null,
+                        onAction = null
+                    )
+                    Spacer(Modifier.height(SparkSpacing.rowGap))
+                    PickCardSkeleton()
+                } else if (deckErrorMessage != null) {
+                    HomeStateBlock(
+                        title = "Your deck couldn’t load",
+                        message = deckErrorMessage,
+                        actionLabel = if (onRetryDeck != null) "Try again" else null,
+                        onAction = onRetryDeck
+                    )
+                } else if (deckSize == 0) {
+                    HomeStateBlock(
+                        title = "No cards in the deck",
+                        message = "Refresh your deck or adjust preferences in Me when you’re ready.",
+                        primaryPillLabel = if (onRefreshDeck != null) "Refresh deck" else null,
+                        onPrimaryPill = onRefreshDeck,
+                        actionLabel = "Open Me",
+                        onAction = onOpenMe
+                    )
+                } else if (nextCard != null) {
+                    SectionHead(
+                        title = "Today’s pick",
+                        action = null,
+                        onAction = null
+                    )
+                    Spacer(Modifier.height(SparkSpacing.rowGap))
+                    PickCard(
+                        card = nextCard,
+                        fraction = animatedFraction,
+                        seenCount = seenCount,
+                        total = sessionTotal,
+                        minuteLimit = minuteLimit,
+                        onClick = onOpenReels
+                    )
+                } else {
+                    HomeStateBlock(
+                        title = "You’re done for now",
+                        message = "Your session limit is reached. Save an idea to revisit, or come back later.",
+                        primaryPillLabel = if (onRefreshDeck != null) "Refresh deck" else null,
+                        onPrimaryPill = onRefreshDeck,
+                        actionLabel = "Review saved ideas",
+                        onAction = onOpenSaved
+                    )
+                }
+
+                if (deckSize != null && deckErrorMessage == null) {
+                    if (reviewCards.size > 1) {
+                        val pagerState = rememberPagerState(pageCount = { reviewCards.size })
+                        val currentPageLabel = (pagerState.currentPage + 1).toString().padStart(2, '0')
+                        val totalPagesLabel = reviewCards.size.toString().padStart(2, '0')
+                        Spacer(Modifier.height(SparkSpacing.sectionGap))
+                        SectionHead(
+                            title = "Saved review",
+                            action = "$currentPageLabel / $totalPagesLabel",
+                            actionStyle = SparkType.compactMeta.tabular(),
+                            onAction = null
+                        )
+                        Spacer(Modifier.height(SparkSpacing.rowGap))
+                        HorizontalPager(
+                            state = pagerState,
+                            pageSpacing = 12.dp,
+                            modifier = Modifier.fillMaxWidth()
+                        ) { page ->
+                            val quote = reviewCards[page]
+                            QuoteCard(
+                                card = quote,
+                                onClick = { onOpenReviewCard(quote) }
+                            )
+                        }
+                    } else {
+                        val singleQuote = reviewCards.firstOrNull() ?: dailyQuote
+                        if (singleQuote != null) {
+                            Spacer(Modifier.height(SparkSpacing.sectionGap))
+                            SectionHead(
+                                title = "Saved review",
+                                action = "Saved library →",
+                                onAction = onOpenSaved
+                            )
+                            Spacer(Modifier.height(SparkSpacing.rowGap))
+                            QuoteCard(
+                                card = singleQuote,
+                                onClick = {
+                                    if (reviewCards.isNotEmpty()) {
+                                        onOpenReviewCard(singleQuote)
+                                    } else {
+                                        onOpenSaved()
+                                    }
+                                }
+                            )
+                        }
+                    }
+                }
+
+                // Bottom clearance so content scrolls comfortably above the floating glass nav bar
+                Spacer(Modifier.height(bottomClearance))
             }
-
-            if (dailyQuote != null && deckSize != null && deckErrorMessage == null) {
-                Spacer(Modifier.height(SparkSpacing.sectionGap))
-                SectionHead(title = "Saved review", action = "01 / 01", onAction = null)
-                Spacer(Modifier.height(SparkSpacing.rowGap))
-                QuoteCard(card = dailyQuote)
-            }
-
-            // Bottom clearance so content scrolls comfortably above the floating glass nav bar
-            Spacer(Modifier.height(bottomClearance))
         }
+
+        // Soft Page vertical gradient scrim so scrolled cards fade cleanly behind the bottom nav
+        Box(
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .height(bottomClearance)
+                .background(
+                    Brush.verticalGradient(
+                        0.0f to Color.Transparent,
+                        0.55f to SparkPalette.Page.copy(alpha = 0.72f),
+                        1.0f to SparkPalette.Page
+                    )
+                )
+        )
     }
 }
 
@@ -314,20 +400,36 @@ fun HomeScreen(
 private fun HomeHeader(
     savedCount: Int,
     offline: Boolean,
+    collapseProgress: Float,
     onRetryConnection: () -> Unit,
-    onOpenMe: () -> Unit = {},
-    onOpenSaved: () -> Unit = {}
+    onOpenMe: () -> Unit,
+    onOpenSaved: () -> Unit,
+    modifier: Modifier = Modifier
 ) {
+    val haptics = rememberSparkHaptics()
+    val topPad = (6f - 4f * collapseProgress).dp
+    val bottomPad = (8f - 4f * collapseProgress).dp
+    val logoScale = 1f - collapseProgress * 0.06f
+    val logoAlpha = 1f - collapseProgress * 0.14f
+
     Row(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(top = topPad, bottom = bottomPad),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween
     ) {
         Image(
             painter = painterResource(R.drawable.ic_spark_wordmark),
             contentDescription = "SPARK",
-            colorFilter = ColorFilter.tint(Ink),
-            modifier = Modifier.height(21.dp)
+            colorFilter = ColorFilter.tint(SparkPalette.OnPage),
+            modifier = Modifier
+                .height(21.dp)
+                .graphicsLayer {
+                    scaleX = logoScale
+                    scaleY = logoScale
+                    alpha = logoAlpha
+                }
         )
 
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -337,127 +439,181 @@ private fun HomeHeader(
                     modifier = Modifier.size(48.dp),
                     description = "Offline. Tap to retry Home and check the connection."
                 )
-                Spacer(Modifier.width(4.dp))
+                Spacer(Modifier.width(2.dp))
             }
 
-            // The shortcut opens the saved library, where search lives.
+            // 48.dp hit target wrapping the 36.dp Saved Heart shortcut
             Box(
                 modifier = Modifier
-                    .size(36.dp)
-                    .clip(CircleShape)
-                    .border(1.dp, Line, CircleShape)
-                    .background(CardBg.copy(alpha = 0.7f))
-                    .pressFeedback(
-                        scaleDown = 0.96f,
-                        contentDescription = "Open saved library",
-                        onClick = onOpenSaved
-                    ),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    imageVector = Icons.Outlined.FavoriteBorder,
-                    contentDescription = null,
-                    tint = InkSoft,
-                    modifier = Modifier.size(19.dp)
-                )
-            }
-
-            Spacer(Modifier.width(8.dp))
-
-            // Avatar button with saved-count badge & bouncy press
-            Box(
-                modifier = Modifier
-                    .size(36.dp)
-                    .clip(CircleShape)
-                    .background(Forest)
-                    .pressFeedback(
-                        scaleDown = 0.96f,
-                        contentDescription = if (savedCount > 0) {
-                            "Open profile, $savedCount saved items"
-                        } else {
-                            "Open profile"
+                    .size(48.dp)
+                    .clip(SparkShapes.pill)
+                    .sparkPress(
+                        onClick = {
+                            haptics.tick()
+                            onOpenSaved()
                         },
-                        onClick = onOpenMe
+                        squishScale = 0.94f,
+                        shape = SparkShapes.pill,
+                        role = Role.Button,
+                        contentDescription = if (savedCount > 0) {
+                            "Open saved library, $savedCount saved items"
+                        } else {
+                            "Open saved library"
+                        }
                     ),
                 contentAlignment = Alignment.Center
             ) {
-                Text(
-                    text = "S",
-                    style = TextStyle(
-                        fontFamily = Display,
-                        fontWeight = FontWeight.SemiBold,
-                        fontSize = 13.sp
+                Box(
+                    modifier = Modifier
+                        .size(36.dp)
+                        .clip(CircleShape)
+                        .border(1.dp, SparkPalette.Line, CircleShape)
+                        .background(SparkPalette.Raise1.copy(alpha = 0.8f)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.FavoriteBorder,
+                        contentDescription = null,
+                        tint = SparkPalette.OnPageDim,
+                        modifier = Modifier.size(19.dp)
+                    )
+                }
+            }
+
+            Spacer(Modifier.width(2.dp))
+
+            // 48.dp hit target wrapping the 36.dp Profile "S" avatar
+            Box(
+                modifier = Modifier
+                    .size(48.dp)
+                    .clip(SparkShapes.pill)
+                    .sparkPress(
+                        onClick = {
+                            haptics.tick()
+                            onOpenMe()
+                        },
+                        squishScale = 0.94f,
+                        shape = SparkShapes.pill,
+                        role = Role.Button,
+                        contentDescription = "Open profile"
                     ),
-                    color = Paper
-                )
+                contentAlignment = Alignment.Center
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(36.dp)
+                        .clip(CircleShape)
+                        .background(SparkPalette.Forest)
+                        .border(1.dp, SparkPalette.Teal.copy(alpha = 0.25f), CircleShape),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = "S",
+                        style = TextStyle(
+                            fontFamily = SparkFont.Display,
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 13.sp
+                        ),
+                        color = SparkPalette.OnPage
+                    )
+                }
             }
         }
     }
 }
 
 @Composable
-private fun Lede(dateLabel: String) {
-    Column(modifier = Modifier.fillMaxWidth()) {
-        Text(
-            text = dateLabel,
-            style = KickerStyle,
-            color = InkSoft
-        )
+private fun Lede(
+    dateLabel: String,
+    todIconRes: Int,
+    todAccent: Color,
+    modifier: Modifier = Modifier
+) {
+    Column(modifier = modifier.fillMaxWidth()) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Icon(
+                painter = painterResource(todIconRes),
+                contentDescription = null,
+                tint = todAccent,
+                modifier = Modifier.size(16.dp)
+            )
+            Text(
+                text = dateLabel,
+                style = SparkType.kicker,
+                color = SparkPalette.OnPageDim
+            )
+        }
         Spacer(Modifier.height(8.dp))
         Text(
             text = buildAnnotatedString {
-                withStyle(SpanStyle(color = Ink)) { append("Read one thing.\n") }
-                withStyle(SpanStyle(color = Ember, fontStyle = FontStyle.Italic)) {
+                withStyle(SpanStyle(color = SparkPalette.OnPage)) { append("Read one thing.\n") }
+                withStyle(SpanStyle(color = SparkPalette.Amber, fontStyle = FontStyle.Italic)) {
                     append("Try it today.")
                 }
             },
-            style = HeadlineStyle,
+            style = SparkType.homeHeadline,
             modifier = Modifier.semantics { heading() }
         )
     }
 }
 
 @Composable
-private fun SectionHead(title: String, action: String?, onAction: (() -> Unit)?) {
+private fun SectionHead(
+    title: String,
+    action: String?,
+    onAction: (() -> Unit)?,
+    actionStyle: TextStyle = SparkType.compactMeta
+) {
+    val haptics = rememberSparkHaptics()
     Row(
         modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween
     ) {
         Text(
-        text = title.uppercase(Locale.ROOT),
-            style = KickerStyle,
-            color = InkSoft,
+            text = title.uppercase(Locale.ROOT),
+            style = SparkType.kicker,
+            color = SparkPalette.OnPageDim,
             modifier = Modifier.semantics { heading() }
         )
         if (action != null) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
+            Box(
+                contentAlignment = Alignment.Center,
                 modifier = Modifier
                     .heightIn(min = 48.dp)
-                    .clip(RoundedCornerShape(6.dp))
+                    .clip(RoundedCornerShape(8.dp))
                     .then(
                         if (onAction != null) {
-                            Modifier.pressFeedback(
-                                scaleDown = 0.92f,
-                                contentDescription = action,
-                                onClick = onAction
+                            Modifier.sparkPress(
+                                onClick = {
+                                    haptics.tick()
+                                    onAction()
+                                },
+                                squishScale = 0.94f,
+                                shape = RoundedCornerShape(8.dp),
+                                role = Role.Button,
+                                contentDescription = action
                             )
-                        } else Modifier
+                        } else {
+                            Modifier
+                        }
                     )
-                    .padding(horizontal = 6.dp, vertical = 4.dp)
+                    .padding(horizontal = 8.dp, vertical = 4.dp)
             ) {
                 Text(
                     text = action,
-                    style = TinyStyle.copy(fontWeight = FontWeight.Medium),
-                    color = if (onAction != null) Ember else InkSoft
+                    style = actionStyle.copy(fontWeight = FontWeight.Medium),
+                    color = if (onAction != null) SparkPalette.Amber else SparkPalette.OnPageDim
                 )
             }
         }
     }
 }
 
-/** The day's card: a drawn cover, the type chip, peek preview, and forward navigation. */
+/** The day's card: procedural cover or type badge, editorial atmosphere, peek preview, and session CTA. */
 @Composable
 private fun PickCard(
     card: Card,
@@ -468,20 +624,27 @@ private fun PickCard(
     onClick: () -> Unit
 ) {
     var isPeekExpanded by rememberSaveable(card.id) { mutableStateOf(false) }
-    val haptics = LocalHapticFeedback.current
+    val haptics = rememberSparkHaptics()
     val largeTextLayout = LocalDensity.current.fontScale >= 1.5f
     val cardInteraction = remember { MutableInteractionSource() }
     val isPressed by cardInteraction.collectIsPressedAsState()
+    val atmosphere = remember(card.type) { card.type.atmosphere() }
 
     val cardScale by animateFloatAsState(
-        targetValue = if (isPressed) 0.97f else 1f,
-        animationSpec = spring(
-            dampingRatio = Spring.DampingRatioNoBouncy,
-            stiffness = Spring.StiffnessLow
-        ),
+        targetValue = if (isPressed) 0.975f else 1f,
+        animationSpec = SparkMotion.snappySpring,
         label = "pickCardScale"
     )
-
+    val tiltDeg by animateFloatAsState(
+        targetValue = if (isPressed) 1.5f else 0f,
+        animationSpec = SparkMotion.snappySpring,
+        label = "pickCardTilt"
+    )
+    val sheenAlpha by animateFloatAsState(
+        targetValue = if (isPressed) 0.055f else 0f,
+        animationSpec = tween(durationMillis = if (isPressed) 80 else SparkMotion.FadeOutMs),
+        label = "pickCardSheen"
+    )
     val arrowOffset by animateDpAsState(
         targetValue = if (isPressed) 4.dp else 0.dp,
         animationSpec = spring(
@@ -491,35 +654,41 @@ private fun PickCard(
         label = "arrowOffset"
     )
 
-    Surface(
-        shape = RoundedCornerShape(20.dp),
-        color = CardBg,
-        border = BorderStroke(
-            1.dp,
-            if (isPressed) Line.copy(alpha = 1f) else Line.copy(alpha = 0.9f)
-        ),
+    // No mergeDescendants on the outer card so "Continue session" and "Peek inside"/"Hide peek"
+    // remain independently focusable by TalkBack.
+    Box(
         modifier = Modifier
             .fillMaxWidth()
             .graphicsLayer {
                 scaleX = cardScale
                 scaleY = cardScale
+                rotationY = tiltDeg
+                rotationX = -tiltDeg * 0.5f
+                cameraDistance = 12f * density
+            }
+            .clip(SparkShapes.card)
+            .editorialAtmosphere(
+                atmosphere = atmosphere,
+                cornerRadius = 20.dp,
+                showHalos = true,
+                showGrain = true
+            )
+            .drawWithContent {
+                drawContent()
+                if (sheenAlpha > 0.001f) {
+                    drawRect(color = Color.White.copy(alpha = sheenAlpha))
+                }
             }
             .clickable(
                 interactionSource = cardInteraction,
                 indication = null,
                 role = Role.Button,
+                onClickLabel = "Read today's pick: ${card.title}",
                 onClick = {
-                    haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                    haptics.tick()
                     onClick()
                 }
             )
-            .semantics(mergeDescendants = true) {
-                contentDescription = buildString {
-                    append("Today's pick: ${card.title}.")
-                    if (!card.grounded) append(" AI-written, unverified.")
-                    append(" Tap to read.")
-                }
-            }
     ) {
         Column(modifier = Modifier.padding(SparkSpacing.cardInset)) {
             Row {
@@ -535,27 +704,9 @@ private fun PickCard(
                 Column(modifier = Modifier.weight(1f)) {
                     if (largeTextLayout) {
                         Column(verticalArrangement = Arrangement.spacedBy(SparkSpacing.labelGap)) {
-                            Text(
-                                text = card.type.label().uppercase(Locale.ROOT),
-                                style = TinyStyle.copy(
-                                    fontWeight = FontWeight.SemiBold,
-                                    letterSpacing = 1.1.sp,
-                                    fontSize = 11.sp
-                                ),
-                                color = SageAccent,
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(100.dp))
-                                    .background(SageSoft)
-                                    .padding(horizontal = 8.dp, vertical = 3.dp)
-                            )
+                            CardTypePill(card = card, atmosphere = atmosphere)
                             if (card.topic.isNotBlank()) {
-                                Text(
-                                    text = card.topic,
-                                    style = TinyStyle,
-                                    color = InkSoft,
-                                    maxLines = 2,
-                                    overflow = TextOverflow.Ellipsis
-                                )
+                                TopicLabel(topic = card.topic, maxLines = 2)
                             }
                         }
                     } else {
@@ -564,21 +715,14 @@ private fun PickCard(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
-                            Text(
-                                text = card.type.label().uppercase(Locale.ROOT),
-                                style = TinyStyle.copy(
-                                    fontWeight = FontWeight.SemiBold,
-                                    letterSpacing = 1.1.sp,
-                                    fontSize = 11.sp
-                                ),
-                                color = SageAccent,
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(100.dp))
-                                    .background(SageSoft)
-                                    .padding(horizontal = 8.dp, vertical = 3.dp)
-                            )
+                            CardTypePill(card = card, atmosphere = atmosphere)
                             if (card.topic.isNotBlank()) {
-                                Text(text = card.topic, style = TinyStyle, color = InkSoft)
+                                Spacer(Modifier.width(8.dp))
+                                TopicLabel(
+                                    topic = card.topic,
+                                    maxLines = 1,
+                                    modifier = Modifier.weight(1f, fill = false)
+                                )
                             }
                         }
                     }
@@ -587,8 +731,8 @@ private fun PickCard(
 
                     Text(
                         text = card.title,
-                        style = CardTitleStyle,
-                        color = Ink,
+                        style = SparkType.cardTitle,
+                        color = SparkPalette.OnPage,
                         maxLines = if (largeTextLayout) Int.MAX_VALUE else 2,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -599,10 +743,11 @@ private fun PickCard(
                         text = if (!card.grounded) {
                             "AI-written, unverified"
                         } else {
-                            card.bookLine?.let { bookTitle(it) } ?: cleanSource(card.source)
+                            card.bookLine?.let(::parseBookTitle)?.ifBlank { null }
+                                ?: cleanSource(card.source)
                         },
-                        style = BodyStyle,
-                        color = InkSoft,
+                        style = SparkType.body,
+                        color = SparkPalette.OnPageDim,
                         maxLines = if (largeTextLayout) 3 else 1,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -611,16 +756,32 @@ private fun PickCard(
 
                     if (largeTextLayout) {
                         Column(verticalArrangement = Arrangement.spacedBy(SparkSpacing.labelGap)) {
-                            Text("$seenCount of $total read", style = TinyStyle, color = InkSoft)
-                            Text("$minuteLimit min limit", style = TinyStyle, color = InkSoft)
+                            Text(
+                                text = "$seenCount of $total read",
+                                style = SparkType.compactMeta.tabular(),
+                                color = SparkPalette.OnPageDim
+                            )
+                            Text(
+                                text = "$minuteLimit min limit",
+                                style = SparkType.compactMeta.tabular(),
+                                color = SparkPalette.OnPageDim
+                            )
                         }
                     } else {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
-                            Text("$seenCount of $total read", style = TinyStyle, color = InkSoft)
-                            Text("$minuteLimit min limit", style = TinyStyle, color = InkSoft)
+                            Text(
+                                text = "$seenCount of $total read",
+                                style = SparkType.compactMeta.tabular(),
+                                color = SparkPalette.OnPageDim
+                            )
+                            Text(
+                                text = "$minuteLimit min limit",
+                                style = SparkType.compactMeta.tabular(),
+                                color = SparkPalette.OnPageDim
+                            )
                         }
                     }
 
@@ -629,8 +790,8 @@ private fun PickCard(
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(4.dp)
-                            .clip(RoundedCornerShape(100.dp))
-                            .background(PaperDeep)
+                            .clip(SparkShapes.pill)
+                            .background(SparkPalette.Raise3)
                             .semantics {
                                 contentDescription = "Reading session progress"
                                 stateDescription = "$seenCount of $total cards read"
@@ -643,64 +804,81 @@ private fun PickCard(
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth(fraction.coerceIn(0f, 1f))
-                                .fillMaxSize()
-                                .clip(RoundedCornerShape(100.dp))
-                                .background(Ember)
+                                .fillMaxHeight()
+                                .clip(SparkShapes.pill)
+                                .background(SparkPalette.Amber)
                         )
                     }
 
-                    Spacer(Modifier.height(SparkSpacing.rowGap))
+                    Spacer(Modifier.height(SparkSpacing.contentGap))
 
-                    // Action row: Primary forward navigation + Peek inside toggle
+                    // Action row: Continue session (>= 48dp) + Peek inside / Hide peek (>= 48dp), vertically aligned
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
+                        Box(
+                            contentAlignment = Alignment.CenterStart,
+                            modifier = Modifier
+                                .heightIn(min = 48.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                                .sparkPress(
+                                    onClick = {
+                                        haptics.tick()
+                                        onClick()
+                                    },
+                                    squishScale = 0.95f,
+                                    shape = RoundedCornerShape(10.dp),
+                                    role = Role.Button
+                                )
+                                .padding(horizontal = 4.dp, vertical = 4.dp)
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(
+                                    text = if (seenCount > 0) "Continue session" else "Read it",
+                                    style = SparkType.body.copy(fontWeight = FontWeight.SemiBold),
+                                    color = SparkPalette.Amber
+                                )
+                                Spacer(Modifier.width(4.dp))
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Filled.ArrowForward,
+                                    contentDescription = null,
+                                    tint = SparkPalette.Amber,
+                                    modifier = Modifier
+                                        .size(13.dp)
+                                        .graphicsLayer { translationX = arrowOffset.toPx() }
+                                )
+                            }
+                        }
+
+                        Box(
+                            contentAlignment = Alignment.Center,
                             modifier = Modifier
                                 .heightIn(min = 48.dp)
                                 .clip(RoundedCornerShape(8.dp))
-                                .pressFeedback(onClick = onClick)
-                                .padding(vertical = 4.dp, horizontal = 2.dp)
+                                .sparkPress(
+                                    onClick = {
+                                        haptics.tick()
+                                        isPeekExpanded = !isPeekExpanded
+                                    },
+                                    squishScale = 0.94f,
+                                    shape = RoundedCornerShape(8.dp),
+                                    role = Role.Button,
+                                    contentDescription = if (isPeekExpanded) "Hide peek" else "Peek inside"
+                                )
+                                .padding(horizontal = 8.dp, vertical = 4.dp)
                         ) {
                             Text(
-                                text = if (seenCount > 0) "Continue session" else "Read it",
-                                style = BodyStyle.copy(fontWeight = FontWeight.SemiBold),
-                                color = Ember
-                            )
-                            Spacer(Modifier.width(4.dp))
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Filled.ArrowForward,
-                                contentDescription = null,
-                                tint = Ember,
-                                modifier = Modifier
-                                    .size(12.dp)
-                                    .graphicsLayer { translationX = arrowOffset.toPx() }
+                                text = if (isPeekExpanded) "Hide peek" else "Peek inside",
+                                style = SparkType.compactMeta.copy(fontWeight = FontWeight.Medium),
+                                color = SparkPalette.OnPageDim
                             )
                         }
-
-                        // Peek inside / Hide peek toggle
-                        Text(
-                            text = if (isPeekExpanded) "Hide peek" else "Peek inside",
-                            style = TinyStyle.copy(fontWeight = FontWeight.Medium),
-                            color = InkSoft,
-                            modifier = Modifier
-                                .heightIn(min = 48.dp)
-                                .clip(RoundedCornerShape(6.dp))
-                                .pressFeedback(
-                                    scaleDown = 0.92f,
-                                    contentDescription = if (isPeekExpanded) "Hide peek" else "Peek inside",
-                                    onClick = { isPeekExpanded = !isPeekExpanded }
-                                )
-                                .padding(horizontal = 6.dp, vertical = 4.dp)
-                        )
                     }
                 }
             }
 
-            // Expandable peek inside: smooth spring entrance & collapse
             AnimatedVisibility(
                 visible = isPeekExpanded,
                 enter = fadeIn(tween(180)) +
@@ -719,15 +897,15 @@ private fun PickCard(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(top = SparkSpacing.contentGap)
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(PaperDeep.copy(alpha = 0.55f))
-                        .border(1.dp, Line.copy(alpha = 0.7f), RoundedCornerShape(12.dp))
+                        .clip(SparkShapes.slab)
+                        .background(SparkPalette.Raise3.copy(alpha = 0.6f))
+                        .border(1.dp, SparkPalette.Line.copy(alpha = 0.7f), SparkShapes.slab)
                         .padding(SparkSpacing.cardInset)
                 ) {
                     Text(
-                        text = card.body,
-                        style = QuoteSmallStyle.copy(fontSize = 12.sp, lineHeight = 17.sp),
-                        color = Ink,
+                        text = cleanCardMarkdown(card.body),
+                        style = SparkType.quoteSmall.copy(fontSize = 13.sp, lineHeight = 18.sp),
+                        color = SparkPalette.OnPage,
                         maxLines = 5,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -735,9 +913,9 @@ private fun PickCard(
                         Spacer(Modifier.height(SparkSpacing.contentGap))
                         Text(
                             text = card.actionLine,
-                            style = TinyStyle.copy(
+                            style = SparkType.compactMeta.copy(
                                 fontWeight = FontWeight.SemiBold,
-                                color = Ember
+                                color = SparkPalette.Amber
                             ),
                             maxLines = 2,
                             overflow = TextOverflow.Ellipsis
@@ -749,18 +927,216 @@ private fun PickCard(
     }
 }
 
-/** Use cover styling only for book-based cards; other cards get a simple type marker. */
+@Composable
+private fun CardTypePill(
+    card: Card,
+    atmosphere: CardAtmosphere,
+    modifier: Modifier = Modifier
+) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(5.dp),
+        modifier = modifier
+            .clip(SparkShapes.notchedTag)
+            .background(atmosphere.pillBg)
+            .padding(horizontal = 8.dp, vertical = 4.dp)
+    ) {
+        Icon(
+            painter = painterResource(cardTypeIconRes(card.type)),
+            contentDescription = null,
+            tint = atmosphere.pillText,
+            modifier = Modifier.size(12.dp)
+        )
+        Text(
+            text = card.type.label().uppercase(Locale.ROOT),
+            style = SparkType.compactMeta.copy(
+                fontWeight = FontWeight.SemiBold,
+                letterSpacing = 1.0.sp
+            ),
+            color = atmosphere.pillText
+        )
+    }
+}
+
+@Composable
+private fun TopicLabel(
+    topic: String,
+    maxLines: Int,
+    modifier: Modifier = Modifier
+) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+        modifier = modifier
+    ) {
+        Icon(
+            painter = painterResource(topicIconRes(topic)),
+            contentDescription = null,
+            tint = SparkPalette.OnPageDim,
+            modifier = Modifier.size(13.dp)
+        )
+        Text(
+            text = topic,
+            style = SparkType.compactMeta,
+            color = SparkPalette.OnPageDim,
+            maxLines = maxLines,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
+}
+
+/** Draw-phase shimmer skeleton shaped like [PickCard] so loading transitions never jump. */
+@Composable
+private fun PickCardSkeleton() {
+    val transition = rememberInfiniteTransition(label = "pickCardShimmer")
+    val shimmerProgress by transition.animateFloat(
+        initialValue = -0.5f,
+        targetValue = 1.5f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 1250, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "shimmerOffset"
+    )
+
+    Surface(
+        shape = SparkShapes.card,
+        color = SparkPalette.Raise1,
+        border = BorderStroke(1.dp, SparkPalette.Line.copy(alpha = 0.8f)),
+        modifier = Modifier
+            .fillMaxWidth()
+            .semantics { contentDescription = "Loading your reading deck" }
+    ) {
+        Row(modifier = Modifier.padding(SparkSpacing.cardInset)) {
+            ShimmerBone(
+                progress = shimmerProgress,
+                cornerRadius = 10.dp,
+                modifier = Modifier
+                    .width(84.dp)
+                    .aspectRatio(2f / 2.9f)
+            )
+            Spacer(Modifier.width(SparkSpacing.rowGap))
+            Column(modifier = Modifier.weight(1f)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    ShimmerBone(
+                        progress = shimmerProgress,
+                        cornerRadius = 6.dp,
+                        modifier = Modifier
+                            .width(82.dp)
+                            .height(20.dp)
+                    )
+                    ShimmerBone(
+                        progress = shimmerProgress,
+                        cornerRadius = 4.dp,
+                        modifier = Modifier
+                            .width(56.dp)
+                            .height(12.dp)
+                    )
+                }
+                Spacer(Modifier.height(10.dp))
+                ShimmerBone(
+                    progress = shimmerProgress,
+                    cornerRadius = 6.dp,
+                    modifier = Modifier
+                        .fillMaxWidth(0.92f)
+                        .height(20.dp)
+                )
+                Spacer(Modifier.height(6.dp))
+                ShimmerBone(
+                    progress = shimmerProgress,
+                    cornerRadius = 6.dp,
+                    modifier = Modifier
+                        .fillMaxWidth(0.65f)
+                        .height(20.dp)
+                )
+                Spacer(Modifier.height(8.dp))
+                ShimmerBone(
+                    progress = shimmerProgress,
+                    cornerRadius = 4.dp,
+                    modifier = Modifier
+                        .fillMaxWidth(0.55f)
+                        .height(14.dp)
+                )
+                Spacer(Modifier.height(14.dp))
+                ShimmerBone(
+                    progress = shimmerProgress,
+                    cornerRadius = 100.dp,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(4.dp)
+                )
+                Spacer(Modifier.height(18.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    ShimmerBone(
+                        progress = shimmerProgress,
+                        cornerRadius = 6.dp,
+                        modifier = Modifier
+                            .width(108.dp)
+                            .height(16.dp)
+                    )
+                    ShimmerBone(
+                        progress = shimmerProgress,
+                        cornerRadius = 6.dp,
+                        modifier = Modifier
+                            .width(64.dp)
+                            .height(14.dp)
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ShimmerBone(
+    progress: Float,
+    cornerRadius: Dp,
+    modifier: Modifier = Modifier
+) {
+    Spacer(
+        modifier = modifier.drawWithCache {
+            val r = cornerRadius.toPx()
+            val radius = CornerRadius(r, r)
+            val baseColor = SparkPalette.Raise2
+            val highlight = SparkPalette.Raise3.copy(alpha = 0.92f)
+            onDrawBehind {
+                drawRoundRect(color = baseColor, cornerRadius = radius)
+                val band = size.width * 0.7f
+                val startX = progress * (size.width + band) - band
+                drawRoundRect(
+                    brush = Brush.linearGradient(
+                        colors = listOf(Color.Transparent, highlight, Color.Transparent),
+                        start = Offset(startX, 0f),
+                        end = Offset(startX + band, size.height)
+                    ),
+                    cornerRadius = radius
+                )
+            }
+        }
+    )
+}
+
+/** Use cloth book covers for book-based cards; otherwise render a calm card-type artwork slab. */
 @Composable
 private fun PickArtwork(
     card: Card,
     modifier: Modifier = Modifier,
     isPressed: Boolean = false
 ) {
-    val isBookCard = card.bookLine != null &&
+    val bookLine = card.bookLine
+    val isBookCard = bookLine != null &&
         (card.type == CardType.BOOK_IDEA || card.type == CardType.SUMMARY)
 
     if (!isBookCard) {
-        IdeaArtwork(type = card.type, modifier = modifier)
+        IdeaArtwork(card = card, modifier = modifier)
         return
     }
 
@@ -768,150 +1144,46 @@ private fun PickArtwork(
         Box(
             modifier = modifier
                 .aspectRatio(2f / 2.9f)
-                .clip(RoundedCornerShape(5.dp))
-                .border(1.dp, Line.copy(alpha = 0.5f), RoundedCornerShape(5.dp))
+                .clip(RoundedCornerShape(10.dp))
+                .border(1.dp, SparkPalette.Line.copy(alpha = 0.6f), RoundedCornerShape(10.dp))
         ) {
             AsyncImage(
                 model = ImageRequest.Builder(LocalContext.current)
                     .data(card.coverUrl)
                     .crossfade(true)
                     .build(),
-                contentDescription = card.bookLine,
+                contentDescription = bookLine,
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxSize()
             )
         }
     } else {
-        DrawnHardcover(card = card, modifier = modifier, isPressed = isPressed)
+        ProceduralBookCover(
+            title = parseBookTitle(bookLine).ifBlank { card.title },
+            author = parseBookAuthor(bookLine),
+            seedKey = card.id.ifBlank { bookLine },
+            tier = CoverTier.SMALL,
+            isPressed = isPressed,
+            modifier = modifier.aspectRatio(2f / 2.9f)
+        )
     }
 }
 
 @Composable
-private fun DrawnHardcover(
-    card: Card,
-    modifier: Modifier = Modifier,
-    isPressed: Boolean = false
-) {
-    val sunOffset by animateFloatAsState(
-        targetValue = if (isPressed) 1.05f else 1.08f,
-        animationSpec = spring(
-            dampingRatio = Spring.DampingRatioNoBouncy,
-            stiffness = Spring.StiffnessMediumLow
-        ),
-        label = "bookCoverSun"
-    )
+private fun IdeaArtwork(card: Card, modifier: Modifier = Modifier) {
+    val atmosphere = remember(card.type) { card.type.atmosphere() }
 
     Box(
         modifier = modifier
             .aspectRatio(2f / 2.9f)
-            .clip(RoundedCornerShape(5.dp))
-            .background(Forest)
+            .clip(RoundedCornerShape(10.dp))
+            .editorialAtmosphere(
+                atmosphere = atmosphere,
+                cornerRadius = 10.dp,
+                showHalos = true,
+                showGrain = true
+            )
     ) {
-        Canvas(modifier = Modifier.fillMaxSize()) {
-            val w = size.width
-            val h = size.height
-            drawCircle(
-                color = Ember,
-                radius = w * 0.46f,
-                center = Offset(w * sunOffset, h * 0.36f)
-            )
-            drawCircle(
-                color = Paper.copy(alpha = 0.5f),
-                radius = w * 0.37f,
-                center = Offset(w * (sunOffset + 0.09f), h * 0.43f),
-                style = Stroke(width = 1f)
-            )
-            drawCircle(
-                color = Paper.copy(alpha = 0.3f),
-                radius = w * 0.29f,
-                center = Offset(w * (sunOffset + 0.13f), h * 0.48f),
-                style = Stroke(width = 1f)
-            )
-            drawRect(
-                color = ForestDeep,
-                topLeft = Offset(0f, h * 0.66f),
-                size = androidx.compose.ui.geometry.Size(w, h * 0.34f)
-            )
-        }
-
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(horizontal = 8.dp, vertical = 10.dp),
-            verticalArrangement = Arrangement.SpaceBetween
-        ) {
-            SparkStar(modifier = Modifier.size(10.dp), color = Paper.copy(alpha = 0.8f))
-            Column {
-                Text(
-                    text = (card.bookLine?.let { parseAuthor(it) } ?: cleanSource(card.source))
-                        .uppercase(Locale.ROOT),
-                    style = TextStyle(
-                        fontFamily = Sans,
-                        fontWeight = FontWeight.Medium,
-                        fontSize = 10.sp,
-                        lineHeight = 12.sp,
-                        letterSpacing = 0.4.sp
-                    ),
-                    color = Paper.copy(alpha = 0.7f),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    text = card.bookLine?.let(::bookTitle) ?: card.title,
-                    style = TextStyle(
-                        fontFamily = Display,
-                        fontWeight = FontWeight.Medium,
-                        fontSize = 12.sp,
-                        lineHeight = 14.sp,
-                        letterSpacing = (-0.25).sp
-                    ),
-                    color = Color(0xFFF7F2E8),
-                    maxLines = 1,
-                    softWrap = false,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun IdeaArtwork(type: CardType, modifier: Modifier = Modifier) {
-    val backgroundColor = when (type) {
-        CardType.QUOTE -> Forest
-        CardType.CHALLENGE -> ForestDeep
-        else -> SageSoft
-    }
-    val markColor = when (type) {
-        CardType.QUOTE -> Ember
-        CardType.CHALLENGE -> Paper
-        else -> SageAccent
-    }
-    val shape = RoundedCornerShape(10.dp)
-
-    Box(
-        modifier = modifier
-            .aspectRatio(2f / 2.9f)
-            .clip(shape)
-            .background(backgroundColor)
-            .border(1.dp, markColor.copy(alpha = 0.18f), shape)
-    ) {
-        Canvas(modifier = Modifier.fillMaxSize()) {
-            val w = size.width
-            val h = size.height
-            drawCircle(
-                color = markColor.copy(alpha = 0.09f),
-                radius = w * 0.52f,
-                center = Offset(w * 0.94f, h * 0.38f)
-            )
-            drawCircle(
-                color = markColor.copy(alpha = 0.2f),
-                radius = w * 0.42f,
-                center = Offset(w * 0.94f, h * 0.38f),
-                style = Stroke(width = 1f)
-            )
-        }
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -920,76 +1192,129 @@ private fun IdeaArtwork(type: CardType, modifier: Modifier = Modifier) {
         ) {
             Text(
                 text = "SPARK",
-                style = TinyStyle.copy(fontSize = 8.sp, letterSpacing = 1.sp),
-                color = Paper.copy(alpha = 0.76f)
+                style = SparkType.compactMeta.copy(fontSize = 8.sp, letterSpacing = 1.sp),
+                color = SparkPalette.OnPage.copy(alpha = 0.72f)
             )
             Box(
                 modifier = Modifier
                     .align(Alignment.CenterHorizontally)
-                    .size(34.dp)
+                    .size(36.dp)
                     .clip(CircleShape)
-                    .border(1.dp, markColor.copy(alpha = 0.48f), CircleShape),
+                    .background(atmosphere.pillBg)
+                    .border(1.dp, atmosphere.accent.copy(alpha = 0.45f), CircleShape),
                 contentAlignment = Alignment.Center
             ) {
-                SparkStar(modifier = Modifier.size(15.dp), color = markColor)
+                Icon(
+                    painter = painterResource(cardTypeIconRes(card.type)),
+                    contentDescription = null,
+                    tint = atmosphere.accent,
+                    modifier = Modifier.size(18.dp)
+                )
             }
-            Text(
-                text = type.label().uppercase(Locale.ROOT),
-                style = TinyStyle.copy(fontSize = 8.sp, letterSpacing = 0.65.sp),
-                color = Paper.copy(alpha = 0.88f),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                Icon(
+                    painter = painterResource(topicIconRes(card.topic)),
+                    contentDescription = null,
+                    tint = SparkPalette.OnPageDim,
+                    modifier = Modifier.size(10.dp)
+                )
+                Text(
+                    text = card.type.label().uppercase(Locale.ROOT),
+                    style = SparkType.compactMeta.copy(fontSize = 8.sp, letterSpacing = 0.65.sp),
+                    color = SparkPalette.OnPage.copy(alpha = 0.88f),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
         }
     }
 }
 
-/** Forest card: the day's line, in the book's voice with engraved halos & interactive bookmark. */
+/** Forest card: the saved voice with restored concentric orbital halos, faint paper grain, and tap. */
 @Composable
-private fun QuoteCard(card: Card) {
-    val author = card.bookLine?.let { parseAuthor(it) } ?: card.source
+private fun QuoteCard(
+    card: Card,
+    onClick: () -> Unit
+) {
+    val haptics = rememberSparkHaptics()
+    val largeText = LocalDensity.current.fontScale >= 1.5f
+    val parsedAuthor = card.bookLine?.let(::parseBookAuthor).orEmpty()
+    val author = parsedAuthor.ifBlank { cleanSource(card.source) }
+    val sourceLabel = card.bookLine?.let(::parseBookTitle)?.ifBlank { null } ?: cleanSource(card.source)
 
-    Surface(
-        shape = RoundedCornerShape(20.dp),
-        color = Forest,
-        modifier = Modifier.fillMaxWidth()
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(SparkShapes.card)
+            .editorialAtmosphere(
+                atmosphere = QuoteCardAtmosphere,
+                cornerRadius = 20.dp,
+                showHalos = true,
+                showGrain = true
+            )
+            .sparkPress(
+                onClick = {
+                    haptics.tick()
+                    onClick()
+                },
+                squishScale = 0.98f,
+                shape = SparkShapes.card,
+                role = Role.Button,
+                onClickLabel = "Open saved review card"
+            )
     ) {
         Column(modifier = Modifier.padding(SparkSpacing.cardInset)) {
-            Text(
-                text = "${card.type.label()} · ${card.topic}",
-                style = TinyStyle.copy(letterSpacing = 0.4.sp),
-                color = Paper.copy(alpha = 0.72f)
-            )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Icon(
+                    painter = painterResource(cardTypeIconRes(card.type)),
+                    contentDescription = null,
+                    tint = SparkPalette.Amber,
+                    modifier = Modifier.size(13.dp)
+                )
+                Text(
+                    text = "${card.type.label()} · ${card.topic}",
+                    style = SparkType.compactMeta.copy(letterSpacing = 0.4.sp),
+                    color = SparkPalette.OnPage.copy(alpha = 0.78f),
+                    maxLines = if (largeText) Int.MAX_VALUE else 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
             Spacer(Modifier.height(12.dp))
             Text(
                 text = buildAnnotatedString {
-                    withStyle(SpanStyle(color = Ember)) { append("“") }
-                    append(card.body.asQuoteBody())
-                    withStyle(SpanStyle(color = Ember)) { append("”") }
+                    withStyle(SpanStyle(color = SparkPalette.Amber)) { append("“") }
+                    append(cleanCardMarkdown(card.body).asQuoteBody())
+                    withStyle(SpanStyle(color = SparkPalette.Amber)) { append("”") }
                 },
-                style = QuoteStyle,
-                color = Color(0xFFF7F1E5)
+                style = SparkType.quote,
+                color = SparkPalette.OnPage
             )
             Spacer(Modifier.height(16.dp))
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(1.dp)
-                    .background(Paper.copy(alpha = 0.16f))
+                    .background(SparkPalette.OnPage.copy(alpha = 0.16f))
             )
             Spacer(Modifier.height(12.dp))
             Text(
                 text = author,
-                style = BodyStyle.copy(fontWeight = FontWeight.SemiBold),
-                color = Paper,
-                maxLines = 1,
+                style = SparkType.body.copy(fontWeight = FontWeight.SemiBold),
+                color = SparkPalette.OnPage,
+                maxLines = if (largeText) Int.MAX_VALUE else 1,
                 overflow = TextOverflow.Ellipsis
             )
             Text(
-                text = card.bookLine?.let { bookTitle(it) } ?: cleanSource(card.source),
-                style = TinyStyle,
-                color = Paper.copy(alpha = 0.72f),
-                maxLines = 1,
+                text = sourceLabel,
+                style = SparkType.compactMeta,
+                color = SparkPalette.OnPage.copy(alpha = 0.76f),
+                maxLines = if (largeText) Int.MAX_VALUE else 1,
                 overflow = TextOverflow.Ellipsis
             )
         }
@@ -1000,65 +1325,83 @@ private fun QuoteCard(card: Card) {
 private fun HomeStateBlock(
     title: String,
     message: String,
-    loading: Boolean = false,
+    primaryPillLabel: String? = null,
+    onPrimaryPill: (() -> Unit)? = null,
     actionLabel: String? = null,
     onAction: (() -> Unit)? = null
 ) {
+    val haptics = rememberSparkHaptics()
     Surface(
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(20.dp),
-        color = CardBg,
-        border = BorderStroke(1.dp, Line)
+        shape = SparkShapes.card,
+        color = SparkPalette.Raise1,
+        border = BorderStroke(1.dp, SparkPalette.Line)
     ) {
         Column(
             modifier = Modifier.padding(horizontal = 20.dp, vertical = 22.dp),
             horizontalAlignment = Alignment.Start
         ) {
-            if (loading) {
-                CircularProgressIndicator(
-                    modifier = Modifier.size(22.dp),
-                    color = Ember,
-                    trackColor = PaperDeep,
-                    strokeWidth = 2.dp
-                )
-            } else {
-                SparkStar(modifier = Modifier.size(22.dp), color = Ember)
-            }
+            SparkStarGlyph(modifier = Modifier.size(22.dp), color = SparkPalette.Amber)
             Spacer(Modifier.height(12.dp))
             Text(
                 text = title,
-                style = CardTitleStyle.copy(fontSize = 19.sp),
-                color = Ink
+                style = SparkType.cardTitle.copy(fontSize = 19.sp),
+                color = SparkPalette.OnPage
             )
             Spacer(Modifier.height(4.dp))
-            Text(text = message, style = BodyStyle, color = InkSoft)
-            if (actionLabel != null && onAction != null) {
-                Spacer(Modifier.height(8.dp))
-                TextButton(
-                    onClick = onAction,
-                    modifier = Modifier.heightIn(min = 48.dp)
+            Text(text = message, style = SparkType.body, color = SparkPalette.OnPageDim)
+
+            if ((primaryPillLabel != null && onPrimaryPill != null) ||
+                (actionLabel != null && onAction != null)
+            ) {
+                Spacer(Modifier.height(14.dp))
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    Text(actionLabel, color = Ember, fontWeight = FontWeight.SemiBold)
+                    if (primaryPillLabel != null && onPrimaryPill != null) {
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .heightIn(min = 48.dp)
+                                .clip(SparkShapes.pill)
+                                .background(SparkPalette.Amber)
+                                .sparkPress(
+                                    onClick = {
+                                        haptics.confirm()
+                                        onPrimaryPill()
+                                    },
+                                    squishScale = 0.96f,
+                                    shape = SparkShapes.pill,
+                                    role = Role.Button
+                                )
+                                .padding(horizontal = 18.dp, vertical = 10.dp)
+                        ) {
+                            Text(
+                                text = primaryPillLabel,
+                                style = SparkType.meta.copy(fontWeight = FontWeight.SemiBold),
+                                color = SparkPalette.OnAmber
+                            )
+                        }
+                    }
+                    if (actionLabel != null && onAction != null) {
+                        TextButton(
+                            onClick = {
+                                haptics.tick()
+                                onAction()
+                            },
+                            modifier = Modifier.heightIn(min = 48.dp)
+                        ) {
+                            Text(
+                                text = actionLabel,
+                                color = SparkPalette.Amber,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                    }
                 }
             }
         }
-    }
-}
-
-@Composable
-private fun SparkStar(modifier: Modifier = Modifier, color: Color) {
-    Canvas(modifier = modifier) {
-        val w = size.width
-        val h = size.height
-        val p = Path().apply {
-            moveTo(w * 0.5f, h * 0.02f)
-            cubicTo(w * 0.53f, h * 0.27f, w * 0.73f, h * 0.47f, w * 0.98f, h * 0.5f)
-            cubicTo(w * 0.73f, h * 0.53f, w * 0.53f, h * 0.73f, w * 0.5f, h * 0.98f)
-            cubicTo(w * 0.47f, h * 0.73f, w * 0.27f, h * 0.53f, w * 0.02f, h * 0.5f)
-            cubicTo(w * 0.27f, h * 0.47f, w * 0.47f, h * 0.27f, w * 0.5f, h * 0.02f)
-            close()
-        }
-        drawPath(path = p, color = color)
     }
 }
 
@@ -1072,12 +1415,6 @@ private fun CardType.label(): String = when (this) {
     CardType.CHALLENGE -> "Challenge"
 }
 
-/** "Title — Author" → "Title"; anything else is returned unchanged. */
-private fun bookTitle(bookLine: String): String {
-    val parts = bookLine.split("—", "·").map { it.trim() }.filter { it.isNotEmpty() }
-    return parts.firstOrNull() ?: bookLine
-}
-
 /** A reader-facing source name: no URLs, no "Wikipedia: …" prefixes. */
 private fun cleanSource(source: String): String = when {
     source.startsWith("Wikipedia", ignoreCase = true) -> "Wikipedia"
@@ -1085,12 +1422,6 @@ private fun cleanSource(source: String): String = when {
     source.startsWith("Bartlett", ignoreCase = true) -> "Bartlett’s Quotations"
     source.length > 30 -> source.take(29).trimEnd() + "…"
     else -> source
-}
-
-/** "Title — Author" → "Author"; anything else is returned unchanged. */
-private fun parseAuthor(bookLine: String): String {
-    val parts = bookLine.split("—", "·").map { it.trim() }.filter { it.isNotEmpty() }
-    return if (parts.size >= 2) parts.last() else bookLine
 }
 
 private fun String.asQuoteBody(): String =

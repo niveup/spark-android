@@ -1,5 +1,8 @@
 package com.spark.app.home
 
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -21,11 +24,12 @@ import androidx.navigation.compose.rememberNavController
 import com.spark.app.auth.AuthStatus
 import com.spark.app.auth.AuthViewModel
 import com.spark.app.auth.LoginScreen
-import com.spark.app.data.TokenStore
 import com.spark.app.data.NetworkMonitor
+import com.spark.app.data.TokenStore
 import com.spark.app.data.remote.SparkApi
-import kotlinx.coroutines.launch
+import com.spark.app.ui.theme.SparkMotion
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
 
 private object Routes {
     const val LOGIN = "login"
@@ -56,6 +60,9 @@ fun AppRoot(
     val networkMonitor = remember(context) { NetworkMonitor(context) }
     val validatedInternet by networkMonitor.validatedInternet.collectAsStateWithLifecycle()
     var online by remember { mutableStateOf<Boolean?>(null) }
+    val startDestination = remember {
+        if (auth.status == AuthStatus.LOGGED_IN) Routes.MAIN else Routes.LOGIN
+    }
 
     suspend fun ping(): Boolean = try {
         api.health()
@@ -74,8 +81,11 @@ fun AppRoot(
 
     LaunchedEffect(auth.status) {
         if (auth.status == AuthStatus.LOGGED_IN) {
-            nav.navigate(Routes.MAIN) {
-                popUpTo(Routes.LOGIN) { inclusive = true }
+            if (nav.currentDestination?.route != Routes.MAIN) {
+                nav.navigate(Routes.MAIN) {
+                    popUpTo(Routes.LOGIN) { inclusive = true }
+                    launchSingleTop = true
+                }
             }
         } else {
             online = null
@@ -105,7 +115,11 @@ fun AppRoot(
 
     NavHost(
         navController = nav,
-        startDestination = Routes.LOGIN,
+        startDestination = startDestination,
+        enterTransition = { fadeIn(tween(SparkMotion.FadeInMs)) },
+        exitTransition = { fadeOut(tween(SparkMotion.FadeOutMs)) },
+        popEnterTransition = { fadeIn(tween(SparkMotion.FadeInMs)) },
+        popExitTransition = { fadeOut(tween(SparkMotion.FadeOutMs)) },
         modifier = modifier.fillMaxSize()
     ) {
         composable(Routes.LOGIN) {

@@ -1,28 +1,24 @@
 package com.spark.app.home
-import androidx.compose.animation.SizeTransform
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.ui.text.style.TextAlign
 
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.animateContentSize
-import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
@@ -31,17 +27,20 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -50,59 +49,61 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.outlined.Search
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
-import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
-import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.TextUnit
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.spark.app.R
 import com.spark.app.data.Card
 import com.spark.app.data.CardType
 import com.spark.app.data.SavedExportFormat
@@ -110,34 +111,27 @@ import com.spark.app.data.SettingsStore
 import com.spark.app.feed.DeckRefreshState
 import com.spark.app.feed.FeedUiState
 import com.spark.app.ui.OfflineConnectivityButton
+import com.spark.app.ui.theme.EmptyDeckIllustration
+import com.spark.app.ui.theme.EmptySavedIllustration
+import com.spark.app.ui.theme.EmptySearchIllustration
+import com.spark.app.ui.theme.OrnamentalDivider
+import com.spark.app.ui.theme.SparkModalDialog
+import com.spark.app.ui.theme.SparkMotion
+import com.spark.app.ui.theme.SparkPalette
+import com.spark.app.ui.theme.SparkShapes
 import com.spark.app.ui.theme.SparkSpacing
 import com.spark.app.ui.theme.SparkType
-import java.util.Locale
+import com.spark.app.ui.theme.atmosphere
+import com.spark.app.ui.theme.cardTypeIconRes
+import com.spark.app.ui.theme.editorialAtmosphere
+import com.spark.app.ui.theme.rememberSparkHaptics
+import com.spark.app.ui.theme.sparkPress
+import com.spark.app.ui.theme.tabular
+import com.spark.app.ui.theme.topicIconRes
+import kotlinx.coroutines.delay
 
-// ---------------------------------------------------------------------------
-// Shared charcoal surfaces, warm text, forest accents, and amber actions.
-// ---------------------------------------------------------------------------
-private val Page = Color(0xFF121110)
-private val Paper = Color(0xFFECE6E0)
-private val PaperDeep = Color(0xFF242220)
-private val CardBg = Color(0xFF1A1817)
-private val ReadingSurface = Color(0xFF211B15)
-private val Ink = Color(0xFFECE6E0)
-private val InkSoft = Color(0xFFCFC7BE)
-private val Line = Color(0xFF49433D)
-private val Ember = Color(0xFFFFB454)
-private val Forest = Color(0xFF214A36)
-private val SageSoft = Color(0xFF1E4F42)
-private val SageAccent = Color(0xFFA6D8C4)
-
-private val Display = FontFamily.Serif
-private val Sans = FontFamily.SansSerif
-
-private val Kicker = SparkType.kicker
-private val PageTitle = SparkType.pageTitle
-private val DisplaySmall = SparkType.displaySmall
-private val Body = SparkType.body
-private val Meta = SparkType.meta
+private val CardLimitPresets = listOf(10, 15, 20, 30)
+private val MinuteLimitPresets = listOf(5, 10, 15, 25)
 
 // ---------------------------------------------------------------------------
 // Saved
@@ -157,48 +151,94 @@ fun SavedScreen(
     onOpenCard: (Card) -> Unit = {},
     /** Id of the card that is currently being opened, if any. */
     openingItemId: String? = null,
+    onClose: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
     bottomClearance: Dp = 100.dp
 ) {
-    val haptics = LocalHapticFeedback.current
+    val haptics = rememberSparkHaptics()
     var filter by rememberSaveable { mutableIntStateOf(0) }
-    val cards = (state as? SavedUiState.Content)?.cards.orEmpty()
+    var quoteCardsMode by rememberSaveable { mutableStateOf(false) }
+
+    val contentState = state as? SavedUiState.Content
+    val cards = contentState?.cards.orEmpty()
     val shown = when (filter) {
         1 -> cards.filter { it.type == CardType.QUOTE }
         2 -> cards.filter { it.type != CardType.QUOTE }
         else -> cards
     }
-    val savedCount = (state as? SavedUiState.Content)?.let { shown.size }
+    val savedCount = contentState?.let { shown.size }
     val countLabel = if (query.isBlank() && filter == 0) "saved" else "results"
     val canExport = state is SavedUiState.Content && cards.isNotEmpty()
+    val isOfflineSnapshot = contentState?.offline == true
 
     Column(
         modifier = modifier
             .fillMaxSize()
-            .background(Page)
+            .background(SparkPalette.Page)
             .statusBarsPadding()
     ) {
         Column(modifier = Modifier.padding(horizontal = SparkSpacing.pageGutter)) {
-            // Lifted a few pixels higher to align cleanly across all tabs
-            Spacer(Modifier.height(6.dp))
+            Spacer(Modifier.height(SparkSpacing.screenTop))
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.Top,
+                verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Column {
-                    Text("Kept close".uppercase(Locale.ROOT), style = Kicker, color = InkSoft)
-                    Spacer(Modifier.height(6.dp))
-                    Text(
-                        text = "Your library",
-                        style = PageTitle,
-                        color = Ink,
-                        modifier = Modifier.semantics { heading() }
-                    )
+                Row(
+                    modifier = Modifier.weight(1f),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    if (onClose != null) {
+                        Box(
+                            modifier = Modifier
+                                .size(48.dp)
+                                .clip(SparkShapes.pill)
+                                .sparkPress(
+                                    onClick = {
+                                        haptics.tick()
+                                        onClose()
+                                    },
+                                    shape = SparkShapes.pill,
+                                    role = Role.Button,
+                                    contentDescription = "Close saved library"
+                                ),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.Close,
+                                contentDescription = null,
+                                tint = SparkPalette.OnPage
+                            )
+                        }
+                    }
+                    Column(modifier = Modifier.weight(1f)) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text(
+                                text = "KEPT CLOSE",
+                                style = SparkType.kicker,
+                                color = SparkPalette.OnPageDim
+                            )
+                            if (isOfflineSnapshot) {
+                                OfflineNotchedTag(text = "Offline copy")
+                            }
+                        }
+                        Spacer(Modifier.height(SparkSpacing.labelGap))
+                        Text(
+                            text = "Your library",
+                            style = SparkType.pageTitle,
+                            color = SparkPalette.OnPage,
+                            modifier = Modifier.semantics { heading() }
+                        )
+                    }
                 }
+
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     if (offline) {
                         OfflineConnectivityButton(
@@ -207,44 +247,16 @@ fun SavedScreen(
                             description = "Offline. Tap to retry saved cards and check the connection."
                         )
                     }
-                    Surface(
-                        shape = RoundedCornerShape(100.dp),
-                        color = CardBg,
-                        border = BorderStroke(1.dp, Line),
-                        modifier = Modifier.semantics {
-                            contentDescription = savedCount?.let { "$it $countLabel" } ?: "Loading saved cards"
-                        }
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
-                        ) {
-                            AnimatedContent(
-                                targetState = savedCount,
-                                transitionSpec = {
-                                    if ((targetState ?: -1) > (initialState ?: -1)) {
-                                        (slideInVertically { it / 2 } + fadeIn()) togetherWith
-                                            (slideOutVertically { -it / 2 } + fadeOut())
-                                    } else {
-                                        (slideInVertically { -it / 2 } + fadeIn()) togetherWith
-                                            (slideOutVertically { it / 2 } + fadeOut())
-                                    }
-                                },
-                                label = "savedCounterRoll"
-                            ) { count ->
-                                Text(
-                                    text = count?.toString() ?: "—",
-                                    style = Meta.copy(fontWeight = FontWeight.SemiBold, color = Ember)
-                                )
-                            }
-                            Spacer(Modifier.width(4.dp))
-                            Text(
-                                text = countLabel,
-                                style = Meta,
-                                color = InkSoft
-                            )
-                        }
-                    }
+
+                    SavedCountPill(
+                        savedCount = savedCount,
+                        countLabel = countLabel
+                    )
+
+                    SavedViewModeToggle(
+                        quoteCardsMode = quoteCardsMode,
+                        onToggle = { quoteCardsMode = !quoteCardsMode }
+                    )
                 }
             }
 
@@ -257,149 +269,107 @@ fun SavedScreen(
                     .fillMaxWidth()
                     .semantics(mergeDescendants = true) { contentDescription = "Search saved cards" },
                 singleLine = true,
-                shape = RoundedCornerShape(100.dp),
-                textStyle = Body.copy(fontSize = 14.sp, color = Ink),
+                shape = SparkShapes.pill,
+                textStyle = SparkType.body.copy(fontSize = 14.sp, color = SparkPalette.OnPage),
                 leadingIcon = {
                     Icon(
                         imageVector = Icons.Outlined.Search,
                         contentDescription = null,
-                        tint = InkSoft.copy(alpha = 0.6f),
+                        tint = SparkPalette.OnPageDim.copy(alpha = 0.65f),
                         modifier = Modifier.size(18.dp)
                     )
                 },
                 trailingIcon = {
                     AnimatedVisibility(
                         visible = query.isNotEmpty(),
-                        enter = fadeIn(tween(150)) + scaleIn(spring(stiffness = Spring.StiffnessMediumLow)),
-                        exit = fadeOut(tween(150)) + scaleOut(spring(stiffness = Spring.StiffnessMediumLow))
+                        enter = fadeIn(tween(SparkMotion.FadeOutMs)) + scaleIn(SparkMotion.spatialEnter),
+                        exit = fadeOut(tween(SparkMotion.FadeOutMs)) + scaleOut(SparkMotion.spatialExit)
                     ) {
                         Box(
                             modifier = Modifier
                                 .size(48.dp)
-                                .clickable(role = Role.Button) {
-                                    haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
-                                    onQueryChange("")
-                                }
-                                .semantics(mergeDescendants = true) { contentDescription = "Clear search query" },
+                                .sparkPress(
+                                    onClick = {
+                                        haptics.tick()
+                                        onQueryChange("")
+                                    },
+                                    shape = SparkShapes.pill,
+                                    role = Role.Button,
+                                    contentDescription = "Clear search query"
+                                ),
                             contentAlignment = Alignment.Center
                         ) {
                             Box(
                                 modifier = Modifier
                                     .size(28.dp)
-                                    .clip(CircleShape)
-                                    .background(PaperDeep),
+                                    .clip(SparkShapes.pill)
+                                    .background(SparkPalette.Raise3),
                                 contentAlignment = Alignment.Center
                             ) {
-                                Text(
-                                    text = "×",
-                                    style = TextStyle(fontSize = 16.sp, fontWeight = FontWeight.Medium),
-                                    color = InkSoft
+                                Icon(
+                                    imageVector = Icons.Filled.Close,
+                                    contentDescription = null,
+                                    tint = SparkPalette.OnPageDim,
+                                    modifier = Modifier.size(16.dp)
                                 )
                             }
                         }
                     }
                 },
-                placeholder = { Text("Search saved cards…", style = Body.copy(fontSize = 14.sp), color = InkSoft) },
+                placeholder = {
+                    Text(
+                        text = "Search saved cards…",
+                        style = SparkType.body.copy(fontSize = 14.sp),
+                        color = SparkPalette.OnPageDim
+                    )
+                },
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                 colors = OutlinedTextFieldDefaults.colors(
-                    focusedContainerColor = CardBg,
-                    unfocusedContainerColor = CardBg,
-                    focusedBorderColor = Ember,
-                    unfocusedBorderColor = Line,
-                    cursorColor = Ember,
-                    focusedTextColor = Ink,
-                    unfocusedTextColor = Ink
+                    focusedContainerColor = SparkPalette.Raise1,
+                    unfocusedContainerColor = SparkPalette.Raise1,
+                    focusedBorderColor = SparkPalette.Amber,
+                    unfocusedBorderColor = SparkPalette.Line,
+                    cursorColor = SparkPalette.Amber,
+                    focusedTextColor = SparkPalette.OnPage,
+                    unfocusedTextColor = SparkPalette.OnPage
                 )
             )
 
-            Spacer(Modifier.height(8.dp))
+            Spacer(Modifier.height(10.dp))
+
             if (canExport) {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    ExportLink("Export .json", enabled = true) { onExport(SavedExportFormat.JSON) }
-                    ExportLink("Export .md", enabled = true) { onExport(SavedExportFormat.MARKDOWN) }
-                }
-                Spacer(Modifier.height(12.dp))
-            }
-
-            if (cards.isNotEmpty()) BoxWithConstraints(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(48.dp)
-                    .clip(RoundedCornerShape(100.dp))
-                    .background(PaperDeep.copy(alpha = 0.6f))
-                    .border(1.dp, Line.copy(alpha = 0.8f), RoundedCornerShape(100.dp))
-            ) {
-                val third = maxWidth / 3
-                val density = LocalDensity.current
-                val stepPx = with(density) { third.toPx() }
-
-                val pillX by animateFloatAsState(
-                    targetValue = stepPx * filter,
-                    animationSpec = spring(
-                        dampingRatio = Spring.DampingRatioNoBouncy,
-                        stiffness = Spring.StiffnessMediumLow
-                    ),
-                    label = "segmentPillX"
-                )
-
-                Box(
-                    modifier = Modifier
-                        .padding(3.dp)
-                        .width(third - 6.dp)
-                        .height(42.dp)
-                        .graphicsLayer { translationX = pillX }
-                        .clip(RoundedCornerShape(100.dp))
-                        .background(Forest)
-                )
-
-                Row(
-                    modifier = Modifier.fillMaxSize(),
-                    verticalAlignment = Alignment.CenterVertically
+                Surface(
+                    shape = SparkShapes.slab,
+                    color = SparkPalette.Raise1,
+                    border = BorderStroke(1.dp, SparkPalette.Line.copy(alpha = 0.7f)),
+                    modifier = Modifier.fillMaxWidth()
                 ) {
-                    listOf("All", "Quotes", "Ideas").forEachIndexed { index, label ->
-                        val selected = filter == index
-                        val textColor by animateColorAsState(
-                            targetValue = if (selected) Paper else InkSoft,
-                            animationSpec = tween(durationMillis = 180),
-                            label = "segmentTextColor_$index"
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(start = 14.dp, end = 6.dp, top = 2.dp, bottom = 2.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(
+                            text = "Export",
+                            style = SparkType.meta,
+                            color = SparkPalette.OnPageDim
                         )
-
-                        Box(
-                            modifier = Modifier
-                                .weight(1f)
-                                .fillMaxHeight()
-                                .clip(RoundedCornerShape(100.dp))
-                                .clickable(
-                                    interactionSource = remember { MutableInteractionSource() },
-                                    indication = null,
-                                    role = Role.Tab
-                                ) {
-                                    if (filter != index) {
-                                        haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
-                                        filter = index
-                                    }
-                                }
-                                .semantics(mergeDescendants = true) {
-                                    role = Role.Tab
-                                    this.selected = selected
-                                    stateDescription = if (selected) "Selected" else "Not selected"
-                                    contentDescription = "$label filter tab, ${if (selected) "selected" else "not selected"}"
-                                },
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(
-                                text = label,
-                                style = TextStyle(
-                                    fontFamily = Sans,
-                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.SemiBold,
-                                    fontSize = 13.sp,
-                                    lineHeight = 16.sp
-                                ),
-                                color = textColor
-                            )
+                        Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                            ExportLink("Export .json", enabled = true) { onExport(SavedExportFormat.JSON) }
+                            ExportLink("Export .md", enabled = true) { onExport(SavedExportFormat.MARKDOWN) }
                         }
                     }
                 }
+                Spacer(Modifier.height(SparkSpacing.rowGap))
+            }
+
+            if (cards.isNotEmpty()) {
+                SavedSegmentedFilterBar(
+                    selectedIndex = filter,
+                    onSelect = { filter = it }
+                )
             }
 
             Spacer(Modifier.height(14.dp))
@@ -418,27 +388,28 @@ fun SavedScreen(
                     ) {
                         CircularProgressIndicator(
                             modifier = Modifier.size(18.dp),
+                            color = SparkPalette.Amber,
                             strokeWidth = 2.dp
                         )
-                        Text("Loading saved cards…", style = Body, color = InkSoft)
+                        Text("Loading saved cards…", style = SparkType.body, color = SparkPalette.OnPageDim)
                     }
-                    Spacer(Modifier.height(12.dp))
+                    Spacer(Modifier.height(SparkSpacing.rowGap))
                     repeat(2) {
                         Surface(
-                            shape = RoundedCornerShape(18.dp),
-                            color = CardBg,
-                            border = BorderStroke(1.dp, Line.copy(alpha = 0.5f)),
+                            shape = SparkShapes.card,
+                            color = SparkPalette.Raise1,
+                            border = BorderStroke(1.dp, SparkPalette.Line.copy(alpha = 0.55f)),
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(bottom = 10.dp)
                         ) {
-                            Column(Modifier.padding(14.dp)) {
+                            Column(Modifier.padding(SparkSpacing.cardInset)) {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     Box(
                                         Modifier
                                             .size(24.dp)
-                                            .clip(CircleShape)
-                                            .background(Line.copy(alpha = 0.7f))
+                                            .clip(SparkShapes.pill)
+                                            .background(SparkPalette.Line.copy(alpha = 0.7f))
                                     )
                                     Spacer(Modifier.width(8.dp))
                                     Box(
@@ -446,7 +417,7 @@ fun SavedScreen(
                                             .width(90.dp)
                                             .height(12.dp)
                                             .clip(RoundedCornerShape(4.dp))
-                                            .background(Line.copy(alpha = 0.5f))
+                                            .background(SparkPalette.Line.copy(alpha = 0.5f))
                                     )
                                 }
                                 Spacer(Modifier.height(10.dp))
@@ -455,7 +426,7 @@ fun SavedScreen(
                                         .fillMaxWidth(0.85f)
                                         .height(14.dp)
                                         .clip(RoundedCornerShape(4.dp))
-                                        .background(Line.copy(alpha = 0.5f))
+                                        .background(SparkPalette.Line.copy(alpha = 0.5f))
                                 )
                                 Spacer(Modifier.height(6.dp))
                                 Box(
@@ -463,7 +434,7 @@ fun SavedScreen(
                                         .fillMaxWidth(0.5f)
                                         .height(14.dp)
                                         .clip(RoundedCornerShape(4.dp))
-                                        .background(Line.copy(alpha = 0.35f))
+                                        .background(SparkPalette.Line.copy(alpha = 0.35f))
                                 )
                             }
                         }
@@ -471,27 +442,28 @@ fun SavedScreen(
                 }
             }
 
-            is SavedUiState.Error -> Column(
+            is SavedUiState.Error -> Surface(
+                shape = SparkShapes.card,
+                color = SparkPalette.Raise1,
+                border = BorderStroke(1.dp, SparkPalette.Amber.copy(alpha = 0.4f)),
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = SparkSpacing.pageGutter)
-                    .clip(RoundedCornerShape(18.dp))
-                    .border(1.dp, Ember.copy(alpha = 0.4f), RoundedCornerShape(18.dp))
-                    .background(CardBg)
-                    .padding(18.dp)
             ) {
-                Text(state.message, style = Body, color = Ink)
-                Spacer(Modifier.height(10.dp))
-                Button(
-                    onClick = onRetry,
-                    modifier = Modifier.heightIn(min = 48.dp),
-                    shape = RoundedCornerShape(14.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = Forest,
-                        contentColor = Paper
-                    )
-                ) {
-                    Text("Try again")
+                Column(modifier = Modifier.padding(18.dp)) {
+                    Text(state.message, style = SparkType.body, color = SparkPalette.OnPage)
+                    Spacer(Modifier.height(10.dp))
+                    Button(
+                        onClick = onRetry,
+                        modifier = Modifier.heightIn(min = 48.dp),
+                        shape = SparkShapes.slab,
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = SparkPalette.Forest,
+                            contentColor = SparkPalette.OnPage
+                        )
+                    ) {
+                        Text("Try again", style = SparkType.meta.copy(fontWeight = FontWeight.SemiBold))
+                    }
                 }
             }
 
@@ -499,10 +471,12 @@ fun SavedScreen(
                 if (shown.isEmpty()) {
                     EmptySaved(
                         hasQuery = query.isNotBlank(),
+                        filter = filter,
                         onClearQuery = if (query.isNotBlank()) ({ onQueryChange("") }) else null,
-                        onBrowse = if (query.isBlank()) {
+                        onClearFilter = if (query.isBlank() && filter != 0) ({ filter = 0 }) else null,
+                        onBrowse = if (query.isBlank() && filter == 0) {
                             {
-                                haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                                haptics.tick()
                                 onOpenReels()
                             }
                         } else null
@@ -510,7 +484,7 @@ fun SavedScreen(
                 } else {
                     LazyColumn(
                         modifier = Modifier.fillMaxSize(),
-                        contentPadding = androidx.compose.foundation.layout.PaddingValues(
+                        contentPadding = PaddingValues(
                             start = SparkSpacing.pageGutter,
                             end = SparkSpacing.pageGutter,
                             bottom = bottomClearance
@@ -520,17 +494,12 @@ fun SavedScreen(
                         items(shown, key = { it.id }) { card ->
                             SavedCard(
                                 card = card,
+                                quoteCardStyle = quoteCardsMode,
                                 opening = openingItemId == card.id,
                                 onOpen = { onOpenCard(card) },
                                 modifier = Modifier.animateItem(
-                                    fadeInSpec = spring(
-                                        dampingRatio = Spring.DampingRatioNoBouncy,
-                                        stiffness = Spring.StiffnessMediumLow
-                                    ),
-                                    fadeOutSpec = spring(
-                                        dampingRatio = Spring.DampingRatioNoBouncy,
-                                        stiffness = Spring.StiffnessMedium
-                                    ),
+                                    fadeInSpec = SparkMotion.spatialEnter,
+                                    fadeOutSpec = SparkMotion.spatialExit,
                                     placementSpec = spring(
                                         dampingRatio = Spring.DampingRatioNoBouncy,
                                         stiffness = Spring.StiffnessMediumLow
@@ -546,8 +515,227 @@ fun SavedScreen(
 }
 
 @Composable
+private fun OfflineNotchedTag(text: String) {
+    Surface(
+        shape = SparkShapes.notchedTag,
+        color = SparkPalette.TealContainer,
+        border = BorderStroke(1.dp, SparkPalette.Teal.copy(alpha = 0.28f))
+    ) {
+        Text(
+            text = text,
+            style = SparkType.compactMeta,
+            color = SparkPalette.OnTealContainer,
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+        )
+    }
+}
+
+@Composable
+private fun SavedCountPill(
+    savedCount: Int?,
+    countLabel: String
+) {
+    Surface(
+        shape = SparkShapes.pill,
+        color = SparkPalette.Raise1,
+        border = BorderStroke(1.dp, SparkPalette.Line),
+        modifier = Modifier.semantics {
+            contentDescription = savedCount?.let { "$it $countLabel" } ?: "Loading saved cards"
+        }
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+        ) {
+            AnimatedContent(
+                targetState = savedCount,
+                transitionSpec = {
+                    if ((targetState ?: -1) > (initialState ?: -1)) {
+                        (slideInVertically { it / 2 } + fadeIn()) togetherWith
+                            (slideOutVertically { -it / 2 } + fadeOut())
+                    } else {
+                        (slideInVertically { -it / 2 } + fadeIn()) togetherWith
+                            (slideOutVertically { it / 2 } + fadeOut())
+                    }
+                },
+                label = "savedCounterRoll"
+            ) { count ->
+                Text(
+                    text = count?.toString() ?: "—",
+                    style = SparkType.meta.tabular().copy(fontWeight = FontWeight.SemiBold),
+                    color = SparkPalette.Amber
+                )
+            }
+            Spacer(Modifier.width(4.dp))
+            Text(
+                text = countLabel,
+                style = SparkType.meta,
+                color = SparkPalette.OnPageDim
+            )
+        }
+    }
+}
+
+@Composable
+private fun SavedViewModeToggle(
+    quoteCardsMode: Boolean,
+    onToggle: () -> Unit
+) {
+    val haptics = rememberSparkHaptics()
+    Surface(
+        shape = SparkShapes.pill,
+        color = SparkPalette.Raise1,
+        border = BorderStroke(1.dp, SparkPalette.Line),
+        modifier = Modifier
+            .heightIn(min = 48.dp)
+            .clip(SparkShapes.pill)
+            .sparkPress(
+                onClick = {
+                    haptics.tick()
+                    onToggle()
+                },
+                shape = SparkShapes.pill,
+                role = Role.Button,
+                contentDescription = if (quoteCardsMode) {
+                    "Quote cards view active. Switch to editorial list."
+                } else {
+                    "Editorial list view active. Switch to quote cards."
+                }
+            )
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 5.dp, vertical = 5.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(30.dp)
+                    .clip(SparkShapes.pill)
+                    .background(if (!quoteCardsMode) SparkPalette.Forest else Color.Transparent),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    painter = painterResource(R.drawable.ic_type_summary),
+                    contentDescription = null,
+                    tint = if (!quoteCardsMode) SparkPalette.OnPage else SparkPalette.OnPageDim,
+                    modifier = Modifier.size(15.dp)
+                )
+            }
+            Box(
+                modifier = Modifier
+                    .size(30.dp)
+                    .clip(SparkShapes.pill)
+                    .background(if (quoteCardsMode) SparkPalette.Forest else Color.Transparent),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    painter = painterResource(R.drawable.ic_type_quote),
+                    contentDescription = null,
+                    tint = if (quoteCardsMode) SparkPalette.OnPage else SparkPalette.OnPageDim,
+                    modifier = Modifier.size(15.dp)
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun SavedSegmentedFilterBar(
+    selectedIndex: Int,
+    onSelect: (Int) -> Unit
+) {
+    val haptics = rememberSparkHaptics()
+    var rowWidthPx by remember { mutableIntStateOf(0) }
+    val stepPx = rowWidthPx / 3f
+    val pillX by animateFloatAsState(
+        targetValue = stepPx * selectedIndex,
+        animationSpec = SparkMotion.snappySpring,
+        label = "segmentPillX"
+    )
+
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 48.dp)
+            .clip(SparkShapes.pill)
+            .background(SparkPalette.Raise3.copy(alpha = 0.65f))
+            .border(1.dp, SparkPalette.Line.copy(alpha = 0.8f), SparkShapes.pill)
+            .onSizeChanged { rowWidthPx = it.width }
+            .drawBehind {
+                if (size.width > 0f) {
+                    val pad = 3.dp.toPx()
+                    val pillW = (size.width / 3f) - pad * 2f
+                    val pillH = (size.height - pad * 2f).coerceAtLeast(0f)
+                    val corner = pillH / 2f
+                    drawRoundRect(
+                        color = SparkPalette.Forest,
+                        topLeft = Offset(pillX + pad, pad),
+                        size = Size(pillW.coerceAtLeast(0f), pillH),
+                        cornerRadius = CornerRadius(corner, corner)
+                    )
+                }
+            }
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            listOf("All", "Quotes", "Ideas").forEachIndexed { index, label ->
+                val isSelected = selectedIndex == index
+                val textColor by animateColorAsState(
+                    targetValue = if (isSelected) SparkPalette.OnPage else SparkPalette.OnPageDim,
+                    animationSpec = tween(durationMillis = SparkMotion.FadeInMs),
+                    label = "segmentTextColor_$index"
+                )
+
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .heightIn(min = 48.dp)
+                        .clip(SparkShapes.pill)
+                        .semantics(mergeDescendants = true) {
+                            role = Role.Tab
+                            this.selected = isSelected
+                            stateDescription = if (isSelected) "Selected" else "Not selected"
+                            contentDescription = "$label filter tab, ${if (isSelected) "selected" else "not selected"}"
+                        }
+                        .sparkPress(
+                            onClick = {
+                                if (selectedIndex != index) {
+                                    haptics.tick()
+                                    onSelect(index)
+                                }
+                            },
+                            shape = SparkShapes.pill,
+                            role = Role.Tab
+                        )
+                        .padding(horizontal = 8.dp, vertical = 10.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = label,
+                        style = SparkType.meta.copy(
+                            fontSize = 13.sp,
+                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.SemiBold
+                        ),
+                        color = textColor,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
 private fun ExportLink(label: String, enabled: Boolean, onClick: () -> Unit) {
-    val accessibleDescription = if (label.contains("json", ignoreCase = true)) "Export JSON" else "Export Markdown"
+    val accessibleDescription = if (label.contains("json", ignoreCase = true)) {
+        "Export JSON"
+    } else {
+        "Export Markdown"
+    }
 
     TextButton(
         onClick = onClick,
@@ -556,149 +744,189 @@ private fun ExportLink(label: String, enabled: Boolean, onClick: () -> Unit) {
             .heightIn(min = 48.dp)
             .semantics(mergeDescendants = true) { contentDescription = accessibleDescription }
     ) {
-        Text(text = label, style = Body.copy(fontSize = 13.sp))
+        Text(
+            text = label,
+            style = SparkType.meta.copy(fontSize = 13.sp, fontWeight = FontWeight.SemiBold),
+            color = SparkPalette.Amber
+        )
     }
 }
 
 /**
  * One saved card. Tapping it opens the card in the Reels tab (the saved id
- * is mapped back to the card); "Preview" expands the card here instead.
+ * is mapped back to the card); "Preview" expands the card inline instead.
  */
 @Composable
 private fun SavedCard(
     card: Card,
+    quoteCardStyle: Boolean,
     opening: Boolean,
     onOpen: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val haptics = rememberSparkHaptics()
     var expanded by rememberSaveable(card.id) { mutableStateOf(false) }
-    val haptics = LocalHapticFeedback.current
     val contextLabel = card.bookLine?.let { "${card.type.label()} · ${card.topic}" } ?: card.topic
     val isQuote = card.type == CardType.QUOTE
     val quoteText = if (isQuote) "“${card.body.trim('"', '“', '”')}”" else card.title
+    val atmosphere = remember(card.type) { card.type.atmosphere() }
 
-    Surface(
-        shape = RoundedCornerShape(18.dp),
-        color = CardBg,
-        border = BorderStroke(1.dp, Line.copy(alpha = 0.9f)),
-        modifier = modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(18.dp))
-            .clickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = null,
-                role = Role.Button
-            ) {
-                haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
-                onOpen()
-            }
-            .semantics(mergeDescendants = true) {
-                role = Role.Button
-                contentDescription = "Open in Reels: $quoteText"
-                stateDescription = if (opening) "Opening" else "Opens the card in Reels"
-            }
-            .animateContentSize(
-                animationSpec = spring(
-                    dampingRatio = Spring.DampingRatioNoBouncy,
-                    stiffness = Spring.StiffnessMediumLow
+    val cardModifier = modifier
+        .fillMaxWidth()
+        .clip(SparkShapes.card)
+        .let { base ->
+            if (quoteCardStyle) {
+                base.editorialAtmosphere(
+                    atmosphere = atmosphere,
+                    cornerRadius = 20.dp,
+                    showHalos = true,
+                    showGrain = true
                 )
-            )
-    ) {
+            } else {
+                base
+                    .background(SparkPalette.Raise1)
+                    .border(1.dp, SparkPalette.Line.copy(alpha = 0.9f), SparkShapes.card)
+            }
+        }
+        .sparkPress(
+            onClick = {
+                haptics.tick()
+                onOpen()
+            },
+            shape = SparkShapes.card,
+            squishScale = 0.985f,
+            role = Role.Button,
+            contentDescription = "Open in Reels: $quoteText",
+            stateDescription = if (opening) "Opening" else "Opens the card in Reels"
+        )
+
+    Box(modifier = cardModifier) {
         Column(modifier = Modifier.padding(SparkSpacing.cardInset)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
+                Box(
+                    modifier = Modifier
+                        .size(30.dp)
+                        .clip(SparkShapes.pill)
+                        .background(atmosphere.pillBg)
+                        .border(1.dp, atmosphere.accent.copy(alpha = 0.28f), SparkShapes.pill),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        painter = painterResource(cardTypeIconRes(card.type)),
+                        contentDescription = null,
+                        tint = atmosphere.accent,
+                        modifier = Modifier.size(16.dp)
+                    )
+                }
+
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = card.bookLine?.let { authorOf(it) } ?: card.type.label(),
-                        style = Body.copy(fontWeight = FontWeight.SemiBold, color = Ink),
+                        style = SparkType.body.copy(fontWeight = FontWeight.SemiBold),
+                        color = SparkPalette.OnPage,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Box(
-                            modifier = Modifier
-                                .size(7.dp)
-                                .clip(CircleShape)
-                                .background(card.type.savedAccent())
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                    ) {
+                        Icon(
+                            painter = painterResource(topicIconRes(card.topic)),
+                            contentDescription = null,
+                            tint = card.type.savedAccent(),
+                            modifier = Modifier.size(12.dp)
                         )
-                        Spacer(Modifier.width(6.dp))
                         Text(
                             text = contextLabel,
-                            style = Meta,
-                            color = InkSoft,
+                            style = SparkType.meta,
+                            color = SparkPalette.OnPageDim,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
                     }
                 }
+
                 if (card.grounded) {
-                    Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(100.dp))
-                            .background(SageSoft.copy(alpha = 0.6f))
-                            .padding(horizontal = 8.dp, vertical = 4.dp)
+                    Surface(
+                        shape = SparkShapes.notchedTag,
+                        color = SparkPalette.TealContainer.copy(alpha = 0.72f),
+                        border = BorderStroke(1.dp, SparkPalette.Teal.copy(alpha = 0.25f))
                     ) {
                         Text(
                             text = "Grounded",
-                            style = Meta.copy(fontSize = 11.sp),
-                            color = SageAccent
-                        )
-                    }
-                }
-            }
-
-            Spacer(Modifier.height(SparkSpacing.contentGap))
-
-
-            Text(
-                text = quoteText,
-                style = DisplaySmall,
-                color = Ink,
-                maxLines = if (expanded) Int.MAX_VALUE else 3,
-                overflow = TextOverflow.Ellipsis
-            )
-
-            // When expanded, reveal full body for non-quote cards as well
-            if (expanded && !isQuote && card.body.isNotBlank()) {
-                Spacer(Modifier.height(SparkSpacing.contentGap))
-                Text(
-                    text = card.body,
-                    style = Body.copy(color = Ink),
-                    lineHeight = 21.sp
-                )
-            }
-
-            // Action line when expanded
-            if (expanded && !card.actionLine.isNullOrBlank()) {
-                Spacer(Modifier.height(SparkSpacing.rowGap))
-                Surface(
-                    shape = RoundedCornerShape(8.dp),
-                    color = SageSoft.copy(alpha = 0.45f),
-                    border = BorderStroke(1.dp, Line.copy(alpha = 0.6f))
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(6.dp)
-                                .clip(CircleShape)
-                                .background(Ember)
-                        )
-                        Spacer(Modifier.width(6.dp))
-                        Text(
-                            text = card.actionLine,
-                            style = Body.copy(fontStyle = FontStyle.Italic),
-                            color = Ink
+                            style = SparkType.compactMeta,
+                            color = SparkPalette.OnTealContainer,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
                         )
                     }
                 }
             }
 
             Spacer(Modifier.height(SparkSpacing.rowGap))
+
+            Text(
+                text = quoteText,
+                style = if (quoteCardStyle) SparkType.quote else SparkType.displaySmall,
+                color = SparkPalette.OnPage,
+                maxLines = if (expanded || quoteCardStyle) Int.MAX_VALUE else 3,
+                overflow = TextOverflow.Ellipsis
+            )
+
+            AnimatedVisibility(
+                visible = expanded,
+                enter = expandVertically(tween(SparkMotion.FadeInMs)) + fadeIn(tween(SparkMotion.FadeInMs)),
+                exit = shrinkVertically(tween(SparkMotion.FadeOutMs)) + fadeOut(tween(SparkMotion.FadeOutMs))
+            ) {
+                Column {
+                    if (!isQuote && card.body.isNotBlank()) {
+                        Spacer(Modifier.height(SparkSpacing.contentGap))
+                        Text(
+                            text = card.body,
+                            style = SparkType.body.copy(lineHeight = 21.sp),
+                            color = SparkPalette.OnPage
+                        )
+                    }
+
+                    if (card.actionLine.isNotBlank()) {
+                        Spacer(Modifier.height(SparkSpacing.rowGap))
+                        Surface(
+                            shape = SparkShapes.slab,
+                            color = SparkPalette.TealContainer.copy(alpha = 0.45f),
+                            border = BorderStroke(1.dp, SparkPalette.Line.copy(alpha = 0.65f))
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(6.dp)
+                                        .clip(SparkShapes.pill)
+                                        .background(SparkPalette.Amber)
+                                )
+                                Spacer(Modifier.width(8.dp))
+                                Text(
+                                    text = card.actionLine,
+                                    style = SparkType.body.copy(fontStyle = FontStyle.Italic),
+                                    color = SparkPalette.OnPage
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (quoteCardStyle) {
+                Spacer(Modifier.height(SparkSpacing.rowGap))
+                OrnamentalDivider(starColor = atmosphere.accent.copy(alpha = 0.6f))
+            }
+
+            Spacer(Modifier.height(SparkSpacing.contentGap))
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -707,15 +935,14 @@ private fun SavedCard(
             ) {
                 Text(
                     text = card.bookLine?.let { titleOf(it) } ?: card.sourceLabel(),
-                    style = Meta,
-                    color = InkSoft,
+                    style = SparkType.meta,
+                    color = SparkPalette.OnPageDim,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f, fill = false)
                 )
                 if (opening) {
-                    // Same footprint as the Preview button: the row must not
-                    // change size while the card is being opened.
+                    // Identical 48dp footprint as Preview button so row height never shifts.
                     Box(
                         modifier = Modifier
                             .heightIn(min = 48.dp)
@@ -727,39 +954,36 @@ private fun SavedCard(
                     ) {
                         Text(
                             text = "Opening…",
-                            style = Meta,
-                            color = Ember
+                            style = SparkType.meta,
+                            color = SparkPalette.Amber
                         )
                     }
                 } else {
                     Box(
                         modifier = Modifier
-                            .clip(RoundedCornerShape(100.dp))
-                            .clickable(
-                                interactionSource = remember { MutableInteractionSource() },
-                                indication = null,
-                                role = Role.Button
-                            ) {
-                                haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
-                                expanded = !expanded
-                            }
                             .heightIn(min = 48.dp)
-                            .padding(horizontal = 10.dp)
-                            .semantics(mergeDescendants = true) {
-                                role = Role.Button
+                            .clip(SparkShapes.pill)
+                            .sparkPress(
+                                onClick = {
+                                    haptics.tick()
+                                    expanded = !expanded
+                                },
+                                shape = SparkShapes.pill,
+                                role = Role.Button,
                                 contentDescription = if (expanded) {
                                     "Hide the preview of this card"
                                 } else {
                                     "Preview this card here"
-                                }
+                                },
                                 stateDescription = if (expanded) "Preview shown" else "Preview hidden"
-                            },
+                            )
+                            .padding(horizontal = 10.dp),
                         contentAlignment = Alignment.Center
                     ) {
                         Text(
                             text = if (expanded) "Hide preview" else "Preview",
-                            style = Meta,
-                            color = InkSoft
+                            style = SparkType.meta,
+                            color = SparkPalette.OnPageDim
                         )
                     }
                 }
@@ -771,81 +995,114 @@ private fun SavedCard(
 @Composable
 private fun EmptySaved(
     hasQuery: Boolean,
+    filter: Int,
     onClearQuery: (() -> Unit)? = null,
+    onClearFilter: (() -> Unit)? = null,
     onBrowse: (() -> Unit)? = null
 ) {
-    Column(
+    val isEmptyFilter = !hasQuery && filter != 0
+    val title = when {
+        hasQuery -> "Nothing matches"
+        isEmptyFilter -> if (filter == 1) "No saved quotes yet" else "No saved ideas yet"
+        else -> "Nothing saved yet"
+    }
+    val subtitle = when {
+        hasQuery -> "Try searching for another word or author."
+        isEmptyFilter -> if (filter == 1) {
+            "Quotes you save from Reels or books will live here."
+        } else {
+            "Ideas, summaries, and concepts you save will live here."
+        }
+        else -> "Tap the save action on a card in Reels and it will live here."
+    }
+
+    val containerSemantics = if (!hasQuery && filter == 0) {
+        Modifier.semantics(mergeDescendants = true) {
+            contentDescription = "Nothing saved yet. Tap ♡ Save on any card in Reels."
+        }
+    } else if (hasQuery) {
+        Modifier.semantics(mergeDescendants = true) {
+            contentDescription = "Nothing matches. Try a different word."
+        }
+    } else {
+        Modifier
+    }
+
+    Surface(
+        shape = SparkShapes.card,
+        color = SparkPalette.Raise1.copy(alpha = 0.85f),
+        border = BorderStroke(1.dp, SparkPalette.Line),
         modifier = Modifier
             .padding(horizontal = SparkSpacing.pageGutter)
             .fillMaxWidth()
-            .clip(RoundedCornerShape(20.dp))
-            .border(1.dp, Line, RoundedCornerShape(20.dp))
-            .background(CardBg.copy(alpha = 0.7f))
-            .padding(24.dp)
-            .semantics(mergeDescendants = true) {
-                contentDescription = if (hasQuery) {
-                    "Nothing matches. Try a different word."
-                } else {
-                    "Nothing saved yet. Tap ♡ Save on any card in Reels."
-                }
-            },
-        horizontalAlignment = Alignment.CenterHorizontally
+            .then(containerSemantics)
     ) {
-        Box(
+        Column(
             modifier = Modifier
-                .size(44.dp)
-                .clip(CircleShape)
-                .background(if (hasQuery) PaperDeep.copy(alpha = 0.8f) else SageSoft.copy(alpha = 0.7f))
-                .border(1.dp, Line.copy(alpha = 0.7f), CircleShape),
-            contentAlignment = Alignment.Center
+                .fillMaxWidth()
+                .padding(24.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            Text(
-                text = if (hasQuery) "⌕" else "✦",
-                style = TextStyle(
-                    fontFamily = Display,
-                    fontSize = 20.sp,
-                    fontWeight = FontWeight.Medium
-                ),
-                color = if (hasQuery) InkSoft else Ember
-            )
-        }
-
-        Spacer(Modifier.height(12.dp))
-
-        Text(
-            text = if (hasQuery) "Nothing matches" else "Nothing saved yet",
-            style = DisplaySmall.copy(fontSize = 17.sp, fontWeight = FontWeight.Medium),
-            color = Ink
-        )
-        Spacer(Modifier.height(6.dp))
-        Text(
-            text = if (hasQuery) {
-                "Try searching for another word or author."
-            } else {
-                "Tap the save action on a card in Reels and it will live here."
-            },
-            style = Body,
-            color = InkSoft,
-            textAlign = androidx.compose.ui.text.style.TextAlign.Center
-        )
-
-        if (hasQuery && onClearQuery != null) {
-            Spacer(Modifier.height(14.dp))
-            TextButton(
-                onClick = onClearQuery,
-                modifier = Modifier.heightIn(min = 48.dp)
-            ) {
-                Text(text = "Clear search", style = Body.copy(fontSize = 13.sp))
+            when {
+                hasQuery -> EmptySearchIllustration(modifier = Modifier.size(72.dp))
+                isEmptyFilter -> EmptyDeckIllustration(modifier = Modifier.size(72.dp))
+                else -> EmptySavedIllustration(modifier = Modifier.size(76.dp))
             }
-        } else if (!hasQuery && onBrowse != null) {
-            Spacer(Modifier.height(14.dp))
-            TextButton(
-                onClick = onBrowse,
-                modifier = Modifier
-                    .heightIn(min = 48.dp)
-                    .semantics(mergeDescendants = true) { contentDescription = "Browse ideas in Reels" }
-            ) {
-                Text(text = "Browse Reels", style = Body.copy(fontSize = 13.sp))
+
+            Spacer(Modifier.height(12.dp))
+
+            Text(
+                text = title,
+                style = SparkType.cardTitle.copy(fontSize = 18.sp),
+                color = SparkPalette.OnPage,
+                textAlign = TextAlign.Center
+            )
+            Spacer(Modifier.height(6.dp))
+            Text(
+                text = subtitle,
+                style = SparkType.body,
+                color = SparkPalette.OnPageDim,
+                textAlign = TextAlign.Center
+            )
+
+            if (hasQuery && onClearQuery != null) {
+                Spacer(Modifier.height(14.dp))
+                TextButton(
+                    onClick = onClearQuery,
+                    modifier = Modifier.heightIn(min = 48.dp)
+                ) {
+                    Text(
+                        text = "Clear search",
+                        style = SparkType.meta.copy(fontSize = 13.sp, fontWeight = FontWeight.SemiBold),
+                        color = SparkPalette.Amber
+                    )
+                }
+            } else if (isEmptyFilter && onClearFilter != null) {
+                Spacer(Modifier.height(14.dp))
+                TextButton(
+                    onClick = onClearFilter,
+                    modifier = Modifier.heightIn(min = 48.dp)
+                ) {
+                    Text(
+                        text = "Show all",
+                        style = SparkType.meta.copy(fontSize = 13.sp, fontWeight = FontWeight.SemiBold),
+                        color = SparkPalette.Amber
+                    )
+                }
+            } else if (!hasQuery && onBrowse != null) {
+                Spacer(Modifier.height(14.dp))
+                TextButton(
+                    onClick = onBrowse,
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .semantics(mergeDescendants = true) { contentDescription = "Browse ideas in Reels" }
+                ) {
+                    Text(
+                        text = "Browse Reels",
+                        style = SparkType.meta.copy(fontSize = 13.sp, fontWeight = FontWeight.SemiBold),
+                        color = SparkPalette.Amber
+                    )
+                }
             }
         }
     }
@@ -875,349 +1132,503 @@ fun MeScreen(
     modifier: Modifier = Modifier,
     bottomClearance: Dp = 96.dp
 ) {
-    val haptics = LocalHapticFeedback.current
+    val haptics = rememberSparkHaptics()
     var showClearDialog by remember { mutableStateOf(false) }
+    var showLogoutDialog by remember { mutableStateOf(false) }
 
-    LazyColumn(
-        modifier = modifier
-            .fillMaxSize()
-            .background(Page)
-            .statusBarsPadding(),
-        state = rememberLazyListState(),
-        contentPadding = PaddingValues(
-            start = SparkSpacing.pageGutter,
-            top = SparkSpacing.screenTop,
-            end = SparkSpacing.pageGutter,
-            bottom = bottomClearance
-        )
-    ) {
-        item(key = "me-header") {
-            Column {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        text = "Your space",
-                        style = PageTitle,
-                        color = Ink,
-                        modifier = Modifier
-                            .weight(1f)
-                            .semantics { heading() }
-                    )
-                    if (offline) {
-                        OfflineConnectivityButton(
-                            onRetry = onRetryConnection,
-                            modifier = Modifier.size(48.dp),
-                            description = "Offline. Tap to check the connection."
-                        )
-                    }
-                }
-                Spacer(Modifier.height(SparkSpacing.labelGap))
-                Text(
-                    text = "Your reading, session limits, and offline library",
-                    style = Body.copy(fontSize = 14.sp),
-                    color = InkSoft
-                )
-                Spacer(Modifier.height(20.dp))
-            }
-        }
-
-        item(key = "reading-history") {
-            Column {
-                ReadingHistoryPanel(
-                    state = stats,
-                    onRetry = onRetryStats
-                )
-                Spacer(Modifier.height(SparkSpacing.sectionGap))
-            }
-        }
-
-        item(key = "deck") {
-            Column {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .animateContentSize()
-                        .clip(RoundedCornerShape(16.dp))
-                        .background(CardBg)
-                        .padding(SparkSpacing.cardInset)
-                ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = 48.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = "Your deck",
-                        style = Body.copy(fontSize = 15.sp, fontWeight = FontWeight.SemiBold),
-                        color = Ink,
-                        modifier = Modifier
-                            .weight(1f)
-                            .semantics { heading() }
-                    )
-                    TextButton(
-                        onClick = {
-                            haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
-                            onRefreshDeck()
-                        },
-                        enabled = deckRefreshState !is DeckRefreshState.Refreshing,
-                        modifier = Modifier
-                            .heightIn(min = 48.dp)
-                            .semantics(mergeDescendants = true) { contentDescription = "Refresh your deck" }
-                    ) {
-                        Text(
-                            if (deckRefreshState is DeckRefreshState.Refreshing) {
-                                "Refreshing…"
-                            } else {
-                                "Refresh deck"
-                            }
-                        )
-                    }
-                }
-                when (val current = deckState) {
-                    FeedUiState.Loading -> Row(
-                        modifier = Modifier.heightIn(min = 48.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
-                        Text("Checking your deck…", style = Body, color = InkSoft)
-                    }
-
-                    FeedUiState.Empty -> DeckStatusMessage(
-                        message = "No cards are ready yet. Try refreshing the deck.",
-                        onRefresh = onRefreshDeck
-                    )
-
-                    is FeedUiState.Error -> DeckStatusMessage(
-                        message = current.message,
-                        onRefresh = onRefreshDeck
-                    )
-
-                    is FeedUiState.Content -> Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
+    Box(modifier = modifier.fillMaxSize()) {
+        LazyColumn(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(SparkPalette.Page)
+                .statusBarsPadding(),
+            state = rememberLazyListState(),
+            contentPadding = PaddingValues(
+                start = SparkSpacing.pageGutter,
+                top = SparkSpacing.screenTop,
+                end = SparkSpacing.pageGutter,
+                bottom = bottomClearance
+            )
+        ) {
+            item(key = "me-header") {
+                Column {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "${current.cards.size} cards ready",
-                                style = DisplaySmall.copy(fontSize = 20.sp),
-                                color = Ink
+                                text = "PREFERENCES",
+                                style = SparkType.kicker,
+                                color = SparkPalette.OnPageDim
                             )
-                            if (current.offline) {
-                                Spacer(Modifier.height(SparkSpacing.labelGap))
-                                Surface(
-                                    shape = RoundedCornerShape(100.dp),
-                                    color = SageSoft,
-                                    contentColor = SageAccent
-                                ) {
-                                    Text(
-                                        text = "Offline copy",
-                                        style = Meta.copy(fontSize = 11.sp),
-                                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp)
-                                    )
+                            Spacer(Modifier.height(SparkSpacing.labelGap))
+                            Text(
+                                text = "Your space",
+                                style = SparkType.pageTitle,
+                                color = SparkPalette.OnPage,
+                                modifier = Modifier.semantics { heading() }
+                            )
+                        }
+                        if (offline) {
+                            OfflineConnectivityButton(
+                                onRetry = onRetryConnection,
+                                modifier = Modifier.size(48.dp),
+                                description = "Offline. Tap to check the connection."
+                            )
+                        }
+                    }
+                    Spacer(Modifier.height(SparkSpacing.labelGap))
+                    Text(
+                        text = "Your reading, session limits, and offline library",
+                        style = SparkType.body.copy(fontSize = 14.sp),
+                        color = SparkPalette.OnPageDim
+                    )
+                    Spacer(Modifier.height(20.dp))
+                }
+            }
+
+            item(key = "reading-history") {
+                Column {
+                    ReadingHistoryPanel(
+                        state = stats,
+                        onRetry = onRetryStats
+                    )
+                    Spacer(Modifier.height(SparkSpacing.sectionGap))
+                }
+            }
+
+            item(key = "deck") {
+                Column {
+                    SectionCard(
+                        title = "Your deck",
+                        headerTrailing = {
+                            TextButton(
+                                onClick = {
+                                    haptics.tick()
+                                    onRefreshDeck()
+                                },
+                                enabled = deckRefreshState !is DeckRefreshState.Refreshing,
+                                modifier = Modifier
+                                    .heightIn(min = 48.dp)
+                                    .semantics(mergeDescendants = true) {
+                                        contentDescription = "Refresh your deck"
+                                    }
+                            ) {
+                                Text(
+                                    text = if (deckRefreshState is DeckRefreshState.Refreshing) {
+                                        "Refreshing…"
+                                    } else {
+                                        "Refresh deck"
+                                    },
+                                    style = SparkType.meta.copy(fontWeight = FontWeight.SemiBold),
+                                    color = if (deckRefreshState is DeckRefreshState.Refreshing) {
+                                        SparkPalette.Muted
+                                    } else {
+                                        SparkPalette.Amber
+                                    }
+                                )
+                            }
+                        }
+                    ) {
+                        when (val current = deckState) {
+                            FeedUiState.Loading -> Row(
+                                modifier = Modifier.heightIn(min = 48.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(18.dp),
+                                    color = SparkPalette.Amber,
+                                    strokeWidth = 2.dp
+                                )
+                                Text(
+                                    text = "Checking your deck…",
+                                    style = SparkType.body,
+                                    color = SparkPalette.OnPageDim
+                                )
+                            }
+
+                            FeedUiState.Empty -> DeckStatusMessage(
+                                message = "No cards are ready yet. Use Refresh deck above to pull more."
+                            )
+
+                            is FeedUiState.Error -> DeckStatusMessage(
+                                message = current.message
+                            )
+
+                            is FeedUiState.Content -> Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Text(
+                                    text = "${current.cards.size} cards ready",
+                                    style = SparkType.cardTitle.tabular(),
+                                    color = SparkPalette.OnPage
+                                )
+                                if (current.offline) {
+                                    OfflineNotchedTag(text = "Offline copy")
                                 }
                             }
                         }
-                    }
-                }
-                AnimatedContent(
-                    targetState = deckRefreshState,
-                    transitionSpec = {
-                        (fadeIn(tween(150)) + slideInVertically(tween(170)) { it / 5 }) togetherWith
-                            (fadeOut(tween(100)) + slideOutVertically(tween(100)) { -it / 6 })
-                    },
-                    label = "deckRefreshFeedback"
-                ) { refresh ->
-                    when (refresh) {
-                        DeckRefreshState.Idle -> Unit
-                        DeckRefreshState.Refreshing -> Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .heightIn(min = 40.dp)
-                                .semantics { liveRegion = LiveRegionMode.Polite },
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(9.dp)
-                        ) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(16.dp),
-                                strokeWidth = 2.dp
-                            )
-                            Text(
-                                "Checking for cards to read again…",
-                                style = Meta.copy(fontSize = 12.sp),
-                                color = InkSoft
-                            )
-                        }
-                        is DeckRefreshState.Refreshed -> DeckRefreshMessage(
-                            message = "Deck refreshed — ${refresh.cardsReady} " +
-                                if (refresh.cardsReady == 1) "card ready to read again" else "cards ready to read again",
-                            color = SageAccent,
-                            showCheck = true
-                        )
-                        is DeckRefreshState.RestartedOffline -> DeckRefreshMessage(
-                            message = "Offline deck restarted — ${refresh.cardsReady} local " +
-                                if (refresh.cardsReady == 1) "card ready to read again" else "cards ready to read again",
-                            color = SageAccent,
-                            showCheck = true
-                        )
-                        is DeckRefreshState.NoCards -> DeckRefreshMessage(
-                            message = "No cards are available to read again right now.",
-                            color = InkSoft
-                        )
-                        is DeckRefreshState.Failed -> DeckRefreshMessage(
-                            message = refresh.message,
-                            color = Ember
-                        )
-                    }
-                }
-                }
-                Spacer(Modifier.height(SparkSpacing.sectionGap))
-            }
-        }
 
-        item(key = "session-limits") {
-            Column {
-                SectionCard(title = "Session limits") {
-                    StepperRow(
-                        label = "Cards",
-                        value = cardLimit,
-                        unit = "cards",
-                        minimum = SettingsStore.MIN_CARD_LIMIT,
-                        maximum = SettingsStore.MAX_CARD_LIMIT,
-                        onDelta = onCardLimitDelta
-                    )
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(1.dp)
-                            .background(Line.copy(alpha = 0.75f))
-                    )
-                    StepperRow(
-                        label = "Time",
-                        value = minuteLimit,
-                        unit = "min",
-                        minimum = SettingsStore.MIN_MINUTE_LIMIT,
-                        maximum = SettingsStore.MAX_MINUTE_LIMIT,
-                        onDelta = onMinuteLimitDelta
-                    )
-                    Spacer(Modifier.height(SparkSpacing.labelGap))
-                    Text(
-                        text = "Changes start with your next session.",
-                        style = Meta.copy(fontSize = 12.sp),
-                        color = InkSoft
-                    )
-                }
-                Spacer(Modifier.height(12.dp))
-            }
-        }
-
-        item(key = "device-data") {
-            Column {
-                SectionCard(title = "Device & data") {
-                    val waitingText = if (pendingSync == 1) {
-                        "1 change waiting to sync"
-                    } else {
-                        "$pendingSync changes waiting to sync"
-                    }
-                    val cachedText = when (cachedCount) {
-                        -1 -> "Checking offline library…"
-                        0 -> "No cards stored for offline reading"
-                        1 -> "1 card stored for offline reading"
-                        else -> "$cachedCount cards stored for offline reading"
-                    }
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(min = 48.dp)
-                            .semantics {
-                                stateDescription = if (pendingSync > 0) waitingText else "All changes synced"
+                        AnimatedContent(
+                            targetState = deckRefreshState,
+                            transitionSpec = {
+                                (fadeIn(tween(150)) + slideInVertically(tween(170)) { it / 5 }) togetherWith
+                                    (fadeOut(tween(100)) + slideOutVertically(tween(100)) { -it / 6 })
+                            },
+                            label = "deckRefreshFeedback"
+                        ) { refresh ->
+                            when (refresh) {
+                                DeckRefreshState.Idle -> Unit
+                                DeckRefreshState.Refreshing -> Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .heightIn(min = 44.dp)
+                                        .padding(top = 8.dp)
+                                        .semantics { liveRegion = LiveRegionMode.Polite },
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                ) {
+                                    ShuffleDeckSilhouettes()
+                                    Text(
+                                        text = "Checking for cards to read again…",
+                                        style = SparkType.meta,
+                                        color = SparkPalette.OnPageDim
+                                    )
+                                }
+                                is DeckRefreshState.Refreshed -> DeckRefreshMessage(
+                                    message = "Deck refreshed — ${refresh.cardsReady} " +
+                                        if (refresh.cardsReady == 1) "card ready to read again" else "cards ready to read again",
+                                    color = SparkPalette.Teal,
+                                    showCheck = true
+                                )
+                                is DeckRefreshState.RestartedOffline -> DeckRefreshMessage(
+                                    message = "Offline deck restarted — ${refresh.cardsReady} local " +
+                                        if (refresh.cardsReady == 1) "card ready to read again" else "cards ready to read again",
+                                    color = SparkPalette.Teal,
+                                    showCheck = true
+                                )
+                                is DeckRefreshState.NoCards -> DeckRefreshMessage(
+                                    message = "No cards are available to read again right now.",
+                                    color = SparkPalette.OnPageDim
+                                )
+                                is DeckRefreshState.Failed -> DeckRefreshMessage(
+                                    message = refresh.message,
+                                    color = SparkPalette.Amber
+                                )
                             }
-                    ) {
+                        }
+                    }
+                    Spacer(Modifier.height(SparkSpacing.sectionGap))
+                }
+            }
+
+            item(key = "session-limits") {
+                Column {
+                    SectionCard(title = "Session limits") {
+                        StepperRow(
+                            label = "Cards",
+                            value = cardLimit,
+                            unit = "cards",
+                            minimum = SettingsStore.MIN_CARD_LIMIT,
+                            maximum = SettingsStore.MAX_CARD_LIMIT,
+                            presets = CardLimitPresets,
+                            onDelta = onCardLimitDelta
+                        )
+                        Spacer(Modifier.height(SparkSpacing.rowGap))
                         Box(
                             modifier = Modifier
-                                .size(9.dp)
-                                .clip(CircleShape)
-                                .background(if (pendingSync > 0) Ember else SageAccent)
+                                .fillMaxWidth()
+                                .height(1.dp)
+                                .background(SparkPalette.Line.copy(alpha = 0.75f))
                         )
-                        Column {
-                            Text("Sync", style = Meta, color = InkSoft)
-                            Text(
-                                text = if (pendingSync > 0) waitingText else "All changes synced",
-                                style = Body,
-                                color = Ink
-                            )
-                        }
+                        Spacer(Modifier.height(SparkSpacing.contentGap))
+                        StepperRow(
+                            label = "Time",
+                            value = minuteLimit,
+                            unit = "min",
+                            minimum = SettingsStore.MIN_MINUTE_LIMIT,
+                            maximum = SettingsStore.MAX_MINUTE_LIMIT,
+                            presets = MinuteLimitPresets,
+                            onDelta = onMinuteLimitDelta
+                        )
+                        Spacer(Modifier.height(SparkSpacing.contentGap))
+                        Text(
+                            text = "Changes start with your next session.",
+                            style = SparkType.meta,
+                            color = SparkPalette.OnPageDim
+                        )
                     }
-
-                    Spacer(Modifier.height(SparkSpacing.rowGap))
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(1.dp)
-                            .background(Line.copy(alpha = 0.75f))
-                    )
-                    Spacer(Modifier.height(SparkSpacing.contentGap))
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text("Offline library", style = Meta, color = InkSoft)
-                            Text(text = cachedText, style = Body, color = Ink)
-                        }
-                        TextButton(
-                            onClick = { showClearDialog = true },
-                            enabled = cachedCount > 0,
-                            modifier = Modifier.heightIn(min = 48.dp)
-                        ) {
-                            Text("Clear")
-                        }
-                    }
+                    Spacer(Modifier.height(SparkSpacing.sectionGap))
                 }
-                Spacer(Modifier.height(SparkSpacing.rowGap))
+            }
+
+            item(key = "device-data") {
+                Column {
+                    SectionCard(title = "Device & data") {
+                        val waitingText = if (pendingSync == 1) {
+                            "1 change waiting to sync"
+                        } else {
+                            "$pendingSync changes waiting to sync"
+                        }
+                        val cachedText = when (cachedCount) {
+                            -1 -> "Checking offline library…"
+                            0 -> "No cards stored for offline reading"
+                            1 -> "1 card stored for offline reading"
+                            else -> "$cachedCount cards stored for offline reading"
+                        }
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 48.dp)
+                                .semantics {
+                                    stateDescription = if (pendingSync > 0) waitingText else "All changes synced"
+                                }
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(9.dp)
+                                    .clip(SparkShapes.pill)
+                                    .background(if (pendingSync > 0) SparkPalette.Amber else SparkPalette.Teal)
+                            )
+                            Column {
+                                Text("Sync", style = SparkType.meta, color = SparkPalette.OnPageDim)
+                                Text(
+                                    text = if (pendingSync > 0) waitingText else "All changes synced",
+                                    style = SparkType.body,
+                                    color = SparkPalette.OnPage
+                                )
+                            }
+                        }
+
+                        Spacer(Modifier.height(SparkSpacing.rowGap))
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(1.dp)
+                                .background(SparkPalette.Line.copy(alpha = 0.75f))
+                        )
+                        Spacer(Modifier.height(SparkSpacing.contentGap))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text("Offline library", style = SparkType.meta, color = SparkPalette.OnPageDim)
+                                Text(text = cachedText, style = SparkType.body, color = SparkPalette.OnPage)
+                            }
+                            TextButton(
+                                onClick = {
+                                    haptics.tick()
+                                    showClearDialog = true
+                                },
+                                enabled = cachedCount > 0,
+                                modifier = Modifier.heightIn(min = 48.dp)
+                            ) {
+                                Text(
+                                    text = "Clear",
+                                    style = SparkType.meta.copy(fontWeight = FontWeight.SemiBold),
+                                    color = if (cachedCount > 0) SparkPalette.Amber else SparkPalette.Muted
+                                )
+                            }
+                        }
+                    }
+                    Spacer(Modifier.height(SparkSpacing.rowGap))
+                }
+            }
+
+            item(key = "logout") {
+                TextButton(
+                    onClick = {
+                        haptics.tick()
+                        if (pendingSync > 0) {
+                            showLogoutDialog = true
+                        } else {
+                            onLogout()
+                        }
+                    },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
+                ) {
+                    Text(
+                        text = "Log out",
+                        style = SparkType.body.copy(fontWeight = FontWeight.SemiBold),
+                        color = SparkPalette.Error
+                    )
+                }
             }
         }
 
-        item(key = "logout") {
-            TextButton(
-                onClick = onLogout,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 48.dp)
+        SparkModalDialog(
+            visible = showClearDialog,
+            onDismiss = { showClearDialog = false }
+        ) {
+            Surface(
+                shape = SparkShapes.card,
+                color = SparkPalette.Raise2,
+                border = BorderStroke(1.dp, SparkPalette.Line)
             ) {
-                Text("Log out", color = MaterialTheme.colorScheme.error)
+                Column(modifier = Modifier.padding(20.dp)) {
+                    Text(
+                        text = "Clear offline library?",
+                        style = SparkType.cardTitle,
+                        color = SparkPalette.OnPage
+                    )
+                    Spacer(Modifier.height(SparkSpacing.contentGap))
+                    Text(
+                        text = "This removes cached cards from this phone. Changes waiting to sync are kept.",
+                        style = SparkType.body,
+                        color = SparkPalette.OnPageDim
+                    )
+                    Spacer(Modifier.height(SparkSpacing.sectionGap))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.End,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        TextButton(
+                            onClick = { showClearDialog = false },
+                            modifier = Modifier.heightIn(min = 48.dp)
+                        ) {
+                            Text(
+                                text = "Keep cards",
+                                style = SparkType.meta.copy(fontWeight = FontWeight.SemiBold),
+                                color = SparkPalette.OnPageDim
+                            )
+                        }
+                        Spacer(Modifier.width(SparkSpacing.contentGap))
+                        TextButton(
+                            onClick = {
+                                showClearDialog = false
+                                onClearCache()
+                            },
+                            modifier = Modifier.heightIn(min = 48.dp)
+                        ) {
+                            Text(
+                                text = "Clear cards",
+                                style = SparkType.meta.copy(fontWeight = FontWeight.SemiBold),
+                                color = SparkPalette.Error
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        SparkModalDialog(
+            visible = showLogoutDialog,
+            onDismiss = { showLogoutDialog = false }
+        ) {
+            Surface(
+                shape = SparkShapes.card,
+                color = SparkPalette.Raise2,
+                border = BorderStroke(1.dp, SparkPalette.Line)
+            ) {
+                Column(modifier = Modifier.padding(20.dp)) {
+                    Text(
+                        text = "Log out with unsynced changes?",
+                        style = SparkType.cardTitle,
+                        color = SparkPalette.OnPage
+                    )
+                    Spacer(Modifier.height(SparkSpacing.contentGap))
+                    val pendingLabel = if (pendingSync == 1) {
+                        "1 change hasn't synced yet. Logging out will discard unsynced activity on this device."
+                    } else {
+                        "$pendingSync changes haven't synced yet. Logging out will discard unsynced activity on this device."
+                    }
+                    Text(
+                        text = pendingLabel,
+                        style = SparkType.body,
+                        color = SparkPalette.OnPageDim
+                    )
+                    Spacer(Modifier.height(SparkSpacing.sectionGap))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.End,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        TextButton(
+                            onClick = { showLogoutDialog = false },
+                            modifier = Modifier.heightIn(min = 48.dp)
+                        ) {
+                            Text(
+                                text = "Cancel",
+                                style = SparkType.meta.copy(fontWeight = FontWeight.SemiBold),
+                                color = SparkPalette.OnPageDim
+                            )
+                        }
+                        Spacer(Modifier.width(SparkSpacing.contentGap))
+                        TextButton(
+                            onClick = {
+                                showLogoutDialog = false
+                                onLogout()
+                            },
+                            modifier = Modifier.heightIn(min = 48.dp)
+                        ) {
+                            Text(
+                                text = "Log out anyway",
+                                style = SparkType.meta.copy(fontWeight = FontWeight.SemiBold),
+                                color = SparkPalette.Error
+                            )
+                        }
+                    }
+                }
             }
         }
     }
+}
 
-    if (showClearDialog) {
-        AlertDialog(
-            onDismissRequest = { showClearDialog = false },
-            title = { Text("Clear offline library?") },
-            text = {
-                Text("This removes cached cards from this phone. Changes waiting to sync are kept.")
-            },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        showClearDialog = false
-                        onClearCache()
-                    }
-                ) {
-                    Text("Clear cards", color = MaterialTheme.colorScheme.error)
+@Composable
+private fun ShuffleDeckSilhouettes() {
+    val transition = rememberInfiniteTransition(label = "shuffleDeckSilhouettes")
+    val shift by transition.animateFloat(
+        initialValue = -1f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 720, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "shuffleShift"
+    )
+
+    Box(
+        modifier = Modifier.size(width = 36.dp, height = 24.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Box(
+            modifier = Modifier
+                .size(width = 14.dp, height = 20.dp)
+                .graphicsLayer {
+                    translationX = -7f + shift * 3f
+                    rotationZ = -8f + shift * 4f
                 }
-            },
-            dismissButton = {
-                TextButton(onClick = { showClearDialog = false }) {
-                    Text("Keep cards")
+                .clip(RoundedCornerShape(4.dp))
+                .background(SparkPalette.Raise3)
+                .border(1.dp, SparkPalette.Line, RoundedCornerShape(4.dp))
+        )
+        Box(
+            modifier = Modifier
+                .size(width = 14.dp, height = 20.dp)
+                .graphicsLayer {
+                    translationX = 7f - shift * 3f
+                    rotationZ = 8f - shift * 4f
                 }
-            },
-            shape = RoundedCornerShape(20.dp),
-            containerColor = CardBg,
-            titleContentColor = Ink,
-            textContentColor = InkSoft
+                .clip(RoundedCornerShape(4.dp))
+                .background(SparkPalette.Raise2)
+                .border(1.dp, SparkPalette.Line, RoundedCornerShape(4.dp))
+        )
+        Box(
+            modifier = Modifier
+                .size(width = 14.dp, height = 20.dp)
+                .graphicsLayer {
+                    translationY = -1.5f - kotlin.math.abs(shift) * 1.5f
+                }
+                .clip(RoundedCornerShape(4.dp))
+                .background(SparkPalette.Raise4)
+                .border(1.dp, SparkPalette.Amber.copy(alpha = 0.5f), RoundedCornerShape(4.dp))
         )
     }
 }
@@ -1243,38 +1654,29 @@ private fun DeckRefreshMessage(message: String, color: Color, showCheck: Boolean
         }
         Text(
             text = message,
-            style = Meta.copy(fontSize = 12.sp),
+            style = SparkType.meta,
             color = color
         )
     }
 }
 
 @Composable
-private fun DeckStatusMessage(message: String, onRefresh: () -> Unit) {
-    Column(modifier = Modifier.fillMaxWidth()) {
-        Text(
-            text = message,
-            style = Body,
-            color = InkSoft,
-            maxLines = 3,
-            overflow = TextOverflow.Ellipsis
-        )
-        TextButton(
-            onClick = onRefresh,
-            modifier = Modifier
-                .align(Alignment.End)
-                .heightIn(min = 48.dp)
-        ) {
-            Text("Refresh deck")
-        }
-    }
+private fun DeckStatusMessage(message: String) {
+    Text(
+        text = message,
+        style = SparkType.body,
+        color = SparkPalette.OnPageDim,
+        maxLines = 3,
+        overflow = TextOverflow.Ellipsis,
+        modifier = Modifier.fillMaxWidth()
+    )
 }
 
 @Composable
 private fun RollingStatNumber(
     value: Int,
-    fontSize: androidx.compose.ui.unit.TextUnit = 18.sp,
-    color: Color = Ink
+    fontSize: TextUnit = 18.sp,
+    color: Color = SparkPalette.OnPage
 ) {
     AnimatedContent(
         targetState = value,
@@ -1286,7 +1688,7 @@ private fun RollingStatNumber(
     ) { shownValue ->
         Text(
             text = shownValue.toString(),
-            style = DisplaySmall.copy(
+            style = SparkType.displaySmall.tabular().copy(
                 fontSize = fontSize,
                 lineHeight = fontSize * 1.12f,
                 fontWeight = FontWeight.Medium
@@ -1298,131 +1700,187 @@ private fun RollingStatNumber(
 
 @Composable
 private fun StatCell(value: Int, label: String, modifier: Modifier = Modifier) {
-    val numberColor = if (value == 0) InkSoft else Ink
+    val numberColor = if (value == 0) SparkPalette.OnPageDim else SparkPalette.OnPage
     Column(
         modifier = modifier,
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center
     ) {
-        RollingStatNumber(value = value, fontSize = 17.sp, color = numberColor)
+        RollingStatNumber(value = value, fontSize = 18.sp, color = numberColor)
         Text(
             text = label,
-            style = Meta.copy(fontSize = 11.sp),
-            color = InkSoft
+            style = SparkType.compactMeta,
+            color = SparkPalette.OnPageDim
         )
     }
 }
 
 @Composable
+private fun RecentRhythmRow(sessionsTotal: Int) {
+    val activeDots = sessionsTotal.coerceIn(0, 7)
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .semantics(mergeDescendants = true) {
+                contentDescription = "Recent rhythm: $sessionsTotal sessions logged"
+            },
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
+        Text(
+            text = "Recent rhythm",
+            style = SparkType.meta,
+            color = SparkPalette.OnPageDim
+        )
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            repeat(7) { index ->
+                val lit = index < activeDots
+                Box(
+                    modifier = Modifier
+                        .size(8.dp)
+                        .clip(SparkShapes.pill)
+                        .background(if (lit) SparkPalette.Teal else SparkPalette.Raise3)
+                        .border(
+                            width = 1.dp,
+                            color = if (lit) SparkPalette.Teal else SparkPalette.Line.copy(alpha = 0.6f),
+                            shape = SparkShapes.pill
+                        )
+                )
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
 private fun ReadingHistoryPanel(
     state: StatsUiState,
     onRetry: () -> Unit
 ) {
-    Surface(
-        shape = RoundedCornerShape(20.dp),
-        color = ReadingSurface,
-        border = BorderStroke(1.dp, Ember.copy(alpha = 0.16f)),
-        modifier = Modifier
-            .animateContentSize()
-            .fillMaxWidth()
+    val isOfflineSnapshot = (state as? StatsUiState.Content)?.isOfflineSnapshot == true
+    val isLargeFont = LocalConfiguration.current.fontScale >= 1.5f
+
+    SectionCard(
+        title = "Reading history",
+        headerTrailing = if (isOfflineSnapshot) {
+            { OfflineNotchedTag(text = "On this device") }
+        } else null
     ) {
-        Column(modifier = Modifier.padding(18.dp)) {
-            Text(
-                text = "Reading history",
-                style = Body.copy(fontSize = 15.sp, fontWeight = FontWeight.SemiBold),
-                color = Ink,
-                modifier = Modifier.semantics { heading() }
-            )
-            Spacer(Modifier.height(16.dp))
-            when (state) {
-                StatsUiState.Loading -> Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = 72.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+        Spacer(Modifier.height(SparkSpacing.contentGap))
+        when (state) {
+            StatsUiState.Loading -> Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 72.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                CircularProgressIndicator(
+                    modifier = Modifier.size(20.dp),
+                    color = SparkPalette.Amber,
+                    strokeWidth = 2.dp
+                )
+                Text(
+                    text = "Loading your reading history…",
+                    style = SparkType.body.copy(fontSize = 14.sp),
+                    color = SparkPalette.OnPageDim
+                )
+            }
+
+            is StatsUiState.Error -> Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 72.dp),
+                verticalArrangement = Arrangement.Center
+            ) {
+                Text(
+                    text = "Your reading history isn’t available right now.",
+                    style = SparkType.body.copy(fontSize = 14.sp),
+                    color = SparkPalette.OnPage
+                )
+                Spacer(Modifier.height(SparkSpacing.labelGap))
+                Text(
+                    text = state.message,
+                    style = SparkType.meta,
+                    color = SparkPalette.OnPageDim
+                )
+                Spacer(Modifier.height(SparkSpacing.labelGap))
+                TextButton(
+                    onClick = onRetry,
+                    modifier = Modifier.heightIn(min = 48.dp)
                 ) {
-                    CircularProgressIndicator(
-                        modifier = Modifier.size(20.dp),
-                        strokeWidth = 2.dp
-                    )
                     Text(
-                        text = "Loading your reading history…",
-                        style = Body.copy(fontSize = 14.sp),
-                        color = InkSoft
+                        text = "Try again",
+                        style = SparkType.meta.copy(fontWeight = FontWeight.SemiBold),
+                        color = SparkPalette.Amber
                     )
                 }
+            }
 
-                is StatsUiState.Error -> Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = 72.dp),
-                    verticalArrangement = Arrangement.Center
+            is StatsUiState.Content -> {
+                val data = state.stats
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text(
-                        text = "Your reading history isn’t available right now.",
-                        style = Body.copy(fontSize = 14.sp),
-                        color = Ink
-                    )
-                    Spacer(Modifier.height(SparkSpacing.labelGap))
-                    Text(
-                        text = state.message,
-                        style = Meta.copy(fontSize = 12.sp),
-                        color = InkSoft
-                    )
-                    TextButton(onClick = onRetry) {
-                        Text("Try again")
-                    }
-                }
-
-                is StatsUiState.Content -> {
-                    val data = state.stats
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            RollingStatNumber(
-                                value = data.seenTotal,
-                                fontSize = 40.sp,
-                                color = if (data.seenTotal > 0) Ember else InkSoft
-                            )
-                            Text(
-                                text = if (data.seenTotal == 1) "card read" else "cards read",
-                                style = Body.copy(fontSize = 13.sp),
-                                color = InkSoft
-                            )
-                        }
-                        Box(
-                            modifier = Modifier
-                                .width(1.dp)
-                                .height(42.dp)
-                                .background(Line.copy(alpha = 0.8f))
+                    Column(modifier = Modifier.weight(1f)) {
+                        RollingStatNumber(
+                            value = data.seenTotal,
+                            fontSize = 40.sp,
+                            color = if (data.seenTotal > 0) SparkPalette.Amber else SparkPalette.OnPageDim
                         )
-                        Column(
-                            modifier = Modifier.weight(0.8f),
-                            horizontalAlignment = Alignment.End
-                        ) {
-                            RollingStatNumber(
-                                value = data.sessionsTotal,
-                                fontSize = 23.sp,
-                                color = Ink
-                            )
-                            Text(
-                                text = "sessions",
-                                style = Meta.copy(fontSize = 11.sp),
-                                color = InkSoft
-                            )
-                        }
+                        Text(
+                            text = if (data.seenTotal == 1) "card read" else "cards read",
+                            style = SparkType.body.copy(fontSize = 13.sp),
+                            color = SparkPalette.OnPageDim
+                        )
                     }
-                    Spacer(Modifier.height(16.dp))
                     Box(
                         modifier = Modifier
-                            .fillMaxWidth()
-                            .height(1.dp)
-                            .background(Line.copy(alpha = 0.65f))
+                            .width(1.dp)
+                            .height(42.dp)
+                            .background(SparkPalette.Line.copy(alpha = 0.8f))
                     )
-                    Spacer(Modifier.height(14.dp))
+                    Column(
+                        modifier = Modifier.weight(0.8f),
+                        horizontalAlignment = Alignment.End
+                    ) {
+                        RollingStatNumber(
+                            value = data.sessionsTotal,
+                            fontSize = 23.sp,
+                            color = SparkPalette.OnPage
+                        )
+                        Text(
+                            text = "Sessions",
+                            style = SparkType.compactMeta,
+                            color = SparkPalette.OnPageDim
+                        )
+                    }
+                }
+
+                Spacer(Modifier.height(16.dp))
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(1.dp)
+                        .background(SparkPalette.Line.copy(alpha = 0.65f))
+                )
+                Spacer(Modifier.height(14.dp))
+
+                if (isLargeFont) {
+                    FlowRow(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(18.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        StatCell(value = data.savedTotal, label = "Saved")
+                        StatCell(value = data.likedTotal, label = "Liked")
+                        StatCell(value = data.quizzesDue, label = "Quizzes due")
+                    }
+                } else {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -1444,6 +1902,16 @@ private fun ReadingHistoryPanel(
                         )
                     }
                 }
+
+                Spacer(Modifier.height(14.dp))
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(1.dp)
+                        .background(SparkPalette.Line.copy(alpha = 0.45f))
+                )
+                Spacer(Modifier.height(12.dp))
+                RecentRhythmRow(sessionsTotal = data.sessionsTotal)
             }
         }
     }
@@ -1453,28 +1921,44 @@ private fun ReadingHistoryPanel(
 private fun SectionCard(
     title: String,
     modifier: Modifier = Modifier,
+    headerTrailing: (@Composable () -> Unit)? = null,
     content: @Composable () -> Unit
 ) {
     Surface(
-        shape = RoundedCornerShape(16.dp),
-        color = CardBg,
+        shape = SparkShapes.card,
+        color = SparkPalette.Raise1,
+        border = BorderStroke(1.dp, SparkPalette.Line),
         modifier = modifier
             .animateContentSize()
             .fillMaxWidth()
     ) {
         Column(modifier = Modifier.padding(SparkSpacing.cardInset)) {
-            Text(
-                text = title,
-                style = Body.copy(fontSize = 15.sp, fontWeight = FontWeight.SemiBold),
-                color = Ink,
-                modifier = Modifier.semantics { heading() }
-            )
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 32.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(
+                    text = title,
+                    style = SparkType.body.copy(fontSize = 15.sp, fontWeight = FontWeight.SemiBold),
+                    color = SparkPalette.OnPage,
+                    modifier = Modifier
+                        .weight(1f)
+                        .semantics { heading() }
+                )
+                if (headerTrailing != null) {
+                    headerTrailing()
+                }
+            }
             Spacer(Modifier.height(SparkSpacing.contentGap))
             content()
         }
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun StepperRow(
     label: String,
@@ -1482,38 +1966,133 @@ private fun StepperRow(
     unit: String,
     minimum: Int,
     maximum: Int,
+    presets: List<Int>,
     onDelta: (Int) -> Unit
 ) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .heightIn(min = 56.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Text(
-            text = label,
-            style = Body.copy(fontSize = 14.sp),
-            color = Ink,
-            modifier = Modifier.weight(1f)
-        )
+    val haptics = rememberSparkHaptics()
+    val isLargeFont = LocalConfiguration.current.fontScale >= 1.5f
+
+    Column(modifier = Modifier.fillMaxWidth()) {
+        if (isLargeFont) {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                Text(
+                    text = label,
+                    style = SparkType.body.copy(fontSize = 14.sp, fontWeight = FontWeight.Medium),
+                    color = SparkPalette.OnPage
+                )
+                StepperControls(
+                    label = label,
+                    value = value,
+                    unit = unit,
+                    minimum = minimum,
+                    maximum = maximum,
+                    onDelta = onDelta
+                )
+            }
+        } else {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 56.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = label,
+                    style = SparkType.body.copy(fontSize = 14.sp),
+                    color = SparkPalette.OnPage,
+                    modifier = Modifier.weight(1f)
+                )
+                StepperControls(
+                    label = label,
+                    value = value,
+                    unit = unit,
+                    minimum = minimum,
+                    maximum = maximum,
+                    onDelta = onDelta
+                )
+            }
+        }
+
+        FlowRow(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = 4.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            presets.forEach { preset ->
+                val active = value == preset
+                Box(
+                    modifier = Modifier
+                        .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                        .clip(SparkShapes.pill)
+                        .sparkPress(
+                            onClick = {
+                                if (!active) {
+                                    haptics.tick()
+                                    onDelta(preset - value)
+                                }
+                            },
+                            shape = SparkShapes.pill,
+                            role = Role.Button,
+                            contentDescription = "Set $label to $preset $unit"
+                        ),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Surface(
+                        shape = SparkShapes.pill,
+                        color = if (active) SparkPalette.Forest else SparkPalette.Raise2,
+                        border = BorderStroke(
+                            1.dp,
+                            if (active) SparkPalette.Teal.copy(alpha = 0.55f) else SparkPalette.Line
+                        )
+                    ) {
+                        Text(
+                            text = "$preset $unit",
+                            style = SparkType.compactMeta.tabular().copy(
+                                fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium
+                            ),
+                            color = if (active) SparkPalette.OnPage else SparkPalette.OnPageDim,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun StepperControls(
+    label: String,
+    value: Int,
+    unit: String,
+    minimum: Int,
+    maximum: Int,
+    onDelta: (Int) -> Unit
+) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
         StepButton(
             symbol = "−",
             description = "Decrease $label",
             enabled = value > minimum,
-            onClick = { onDelta(-1) }
+            onStep = { onDelta(-1) }
         )
         Text(
             text = "$value $unit",
-            style = Body.copy(fontSize = 14.sp, fontWeight = FontWeight.SemiBold),
-            color = Ink,
+            style = SparkType.body.tabular().copy(fontSize = 14.sp, fontWeight = FontWeight.SemiBold),
+            color = SparkPalette.OnPage,
             textAlign = TextAlign.Center,
-            modifier = Modifier.widthIn(min = 62.dp)
+            modifier = Modifier.widthIn(min = 66.dp)
         )
         StepButton(
             symbol = "+",
             description = "Increase $label",
             enabled = value < maximum,
-            onClick = { onDelta(1) }
+            onStep = { onDelta(1) }
         )
     }
 }
@@ -1523,36 +2102,78 @@ private fun StepButton(
     symbol: String,
     description: String,
     enabled: Boolean,
-    onClick: () -> Unit
+    onStep: () -> Unit
 ) {
-    val haptics = LocalHapticFeedback.current
-    IconButton(
-        onClick = {
-            haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
-            onClick()
-        },
-        enabled = enabled,
+    val haptics = rememberSparkHaptics()
+    val interactionSource = remember { MutableInteractionSource() }
+    val isPressed by interactionSource.collectIsPressedAsState()
+    val currentEnabled by rememberUpdatedState(enabled)
+    val currentOnStep by rememberUpdatedState(onStep)
+
+    val scale by animateFloatAsState(
+        targetValue = if (isPressed && enabled) 0.92f else 1f,
+        animationSpec = SparkMotion.snappySpring,
+        label = "stepButtonScale"
+    )
+
+    // Hold-to-repeat acceleration: 380ms initial delay -> 95ms -> 55ms.
+    LaunchedEffect(isPressed) {
+        if (isPressed && currentEnabled) {
+            delay(380L)
+            var repeats = 0
+            while (currentEnabled) {
+                haptics.tick()
+                currentOnStep()
+                repeats++
+                delay(if (repeats < 5) 95L else 55L)
+            }
+        }
+    }
+
+    Box(
         modifier = Modifier
             .size(48.dp)
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
+            .clip(SparkShapes.pill)
             .semantics(mergeDescendants = true) {
+                role = Role.Button
                 contentDescription = description
             }
+            .clickable(
+                interactionSource = interactionSource,
+                indication = null,
+                enabled = enabled,
+                role = Role.Button
+            ) {
+                haptics.tick()
+                onStep()
+            },
+        contentAlignment = Alignment.Center
     ) {
         Box(
             modifier = Modifier
                 .size(34.dp)
-                .clip(CircleShape)
-                .background(if (enabled) PaperDeep else PaperDeep.copy(alpha = 0.45f)),
+                .clip(SparkShapes.pill)
+                .background(if (enabled) SparkPalette.Raise3 else SparkPalette.Raise3.copy(alpha = 0.45f))
+                .border(
+                    1.dp,
+                    if (enabled) SparkPalette.Line else SparkPalette.Line.copy(alpha = 0.4f),
+                    SparkShapes.pill
+                ),
             contentAlignment = Alignment.Center
         ) {
             Text(
                 text = symbol,
-                style = Body.copy(fontSize = 19.sp, lineHeight = 22.sp),
-                color = if (enabled) Ink else InkSoft.copy(alpha = 0.6f)
+                style = SparkType.body.copy(fontSize = 19.sp, lineHeight = 22.sp),
+                color = if (enabled) SparkPalette.OnPage else SparkPalette.Muted.copy(alpha = 0.6f)
             )
         }
     }
 }
+
 private fun CardType.label(): String = when (this) {
     CardType.BOOK_IDEA -> "Book idea"
     CardType.SUMMARY -> "Summary"
@@ -1564,12 +2185,12 @@ private fun CardType.label(): String = when (this) {
 }
 
 private fun CardType.savedAccent(): Color = when (this) {
-    CardType.BOOK_IDEA, CardType.SUMMARY -> SageAccent
-    CardType.QUOTE -> Ember
-    CardType.CONCEPT -> Color(0xFF8FB7D1)
-    CardType.QUIZ -> Color(0xFFE6A08F)
-    CardType.AUDIO -> Color(0xFFB9A9D8)
-    CardType.CHALLENGE -> Color(0xFFDCC7AE)
+    CardType.BOOK_IDEA, CardType.SUMMARY -> SparkPalette.Teal
+    CardType.QUOTE -> SparkPalette.Amber
+    CardType.CONCEPT -> SparkPalette.Teal
+    CardType.QUIZ -> SparkPalette.Clay
+    CardType.AUDIO -> SparkPalette.Amber
+    CardType.CHALLENGE -> SparkPalette.Sand
 }
 
 private fun Card.sourceLabel(): String = when {
