@@ -76,6 +76,9 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableFloatState
+import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableLongStateOf
@@ -86,6 +89,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -133,6 +137,8 @@ import com.spark.app.ui.theme.tabular
 import java.util.Locale
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.math.abs
@@ -154,19 +160,13 @@ fun MiniAudioPlayer(
     sharedTransitionScope: SharedTransitionScope? = null,
     animatedVisibilityScope: AnimatedVisibilityScope? = null
 ) {
-    val state by player.state.collectAsStateWithLifecycle()
+    // Ignore 250ms position ticks here; the thin progress bar observes position on its own.
+    val initialUi = remember(player) { player.snapshot().copy(positionMs = 0L) }
+    val state by remember(player) {
+        player.state.map { it.copy(positionMs = 0L) }.distinctUntilChanged()
+    }.collectAsStateWithLifecycle(initialValue = initialUi)
     val title = state.title ?: "Audio chapter"
     val duration = state.durationMs
-    val progress = if (duration > 0) {
-        (state.positionMs.toFloat() / duration).coerceIn(0f, 1f)
-    } else {
-        0f
-    }
-    val animatedProgress by animateFloatAsState(
-        targetValue = progress,
-        animationSpec = tween(durationMillis = 400, easing = LinearEasing),
-        label = "mini audio progress"
-    )
     val haptics = rememberSparkHaptics()
     val density = LocalDensity.current
     val context = LocalContext.current
@@ -479,22 +479,49 @@ fun MiniAudioPlayer(
                         trackColor = SparkPalette.Raise1
                     )
                 } else {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(2.5.dp)
-                            .background(SparkPalette.Raise1)
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth(animatedProgress)
-                                .height(2.5.dp)
-                                .background(if (state.failed) SparkPalette.Clay else SparkPalette.Amber)
-                        )
-                    }
+                    MiniAudioProgressBar(
+                        player = player,
+                        durationMs = duration,
+                        failed = state.failed
+                    )
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun MiniAudioProgressBar(
+    player: AudioPlayerBox,
+    durationMs: Long,
+    failed: Boolean
+) {
+    val initialPosition = remember(player) { player.snapshot().positionMs }
+    val positionMs by remember(player) {
+        player.state.map { it.positionMs }.distinctUntilChanged()
+    }.collectAsStateWithLifecycle(initialValue = initialPosition)
+    val progress = if (durationMs > 0) {
+        (positionMs.toFloat() / durationMs).coerceIn(0f, 1f)
+    } else {
+        0f
+    }
+    val animatedProgress by animateFloatAsState(
+        targetValue = progress,
+        animationSpec = tween(durationMillis = 400, easing = LinearEasing),
+        label = "mini audio progress"
+    )
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(2.5.dp)
+            .background(SparkPalette.Raise1)
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth(animatedProgress)
+                .height(2.5.dp)
+                .background(if (failed) SparkPalette.Clay else SparkPalette.Amber)
+        )
     }
 }
 
@@ -506,16 +533,16 @@ fun AudioPlayerOverlay(
     sharedTransitionScope: SharedTransitionScope? = null,
     animatedVisibilityScope: AnimatedVisibilityScope? = null
 ) {
-    val state by player.state.collectAsStateWithLifecycle()
+    // Ignore 250ms position ticks here; scrubber, time row, and live transcript
+    // observe playback position in their own small composables.
+    val initialUi = remember(player) { player.snapshot().copy(positionMs = 0L) }
+    val state by remember(player) {
+        player.state.map { it.copy(positionMs = 0L) }.distinctUntilChanged()
+    }.collectAsStateWithLifecycle(initialValue = initialUi)
     val title = state.title ?: "Audio chapter"
     val duration = state.durationMs
-    var scrubbing by remember { mutableStateOf(false) }
-    var scrubPosition by remember { mutableFloatStateOf(0f) }
-    val animatedPosition by animateFloatAsState(
-        targetValue = state.positionMs.toFloat(),
-        animationSpec = tween(durationMillis = 500, easing = LinearEasing),
-        label = "audio position"
-    )
+    val scrubbing = remember { mutableStateOf(false) }
+    val scrubPosition = remember { mutableFloatStateOf(0f) }
     val haptics = rememberSparkHaptics()
     val context = LocalContext.current
     val density = LocalDensity.current
@@ -636,12 +663,6 @@ fun AudioPlayerOverlay(
         }
     }
 
-    val dragFraction = (dragOffsetY.value / dismissThresholdPx).coerceIn(0f, 1f)
-    val dismissFraction = max(dragFraction, backProgress).coerceIn(0f, 1f)
-    val sheetScale = 1f - (dismissFraction * 0.06f)
-    val topCornerDp = (dismissFraction * 28f).dp
-    val sheetShape = RoundedCornerShape(topStart = topCornerDp, topEnd = topCornerDp)
-
     val surfaceSharedModifier = if (sharedTransitionScope != null && animatedVisibilityScope != null) {
         with(sharedTransitionScope) {
             Modifier.sharedBounds(
@@ -668,11 +689,19 @@ fun AudioPlayerOverlay(
     }
 
     Box(modifier = Modifier.fillMaxSize()) {
-        // Fading backdrop scrim
+        // Fading backdrop scrim (reads drag/back progress in the draw phase only)
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(Color.Black.copy(alpha = (0.72f * (1f - dismissFraction * 0.7f)).coerceIn(0f, 1f)))
+                .drawBehind {
+                    val dragFraction = (dragOffsetY.value / dismissThresholdPx).coerceIn(0f, 1f)
+                    val dismissFraction = max(dragFraction, backProgress).coerceIn(0f, 1f)
+                    drawRect(
+                        color = Color.Black.copy(
+                            alpha = (0.72f * (1f - dismissFraction * 0.7f)).coerceIn(0f, 1f)
+                        )
+                    )
+                }
         )
 
         // Interactive full-screen warm charcoal sheet
@@ -681,11 +710,16 @@ fun AudioPlayerOverlay(
                 .fillMaxSize()
                 .then(surfaceSharedModifier)
                 .graphicsLayer {
-                    translationY = dragOffsetY.value + backProgress * with(density) { 42.dp.toPx() }
+                    val dragFraction = (dragOffsetY.value / dismissThresholdPx).coerceIn(0f, 1f)
+                    val dismissFraction = max(dragFraction, backProgress).coerceIn(0f, 1f)
+                    val sheetScale = 1f - (dismissFraction * 0.06f)
+                    translationY = dragOffsetY.value + backProgress * 42.dp.toPx()
                     scaleX = sheetScale
                     scaleY = sheetScale
+                    val topCornerDp = (dismissFraction * 28f).dp
+                    shape = RoundedCornerShape(topStart = topCornerDp, topEnd = topCornerDp)
+                    clip = true
                 }
-                .clip(sheetShape)
                 .background(SparkPalette.Ink)
                 .draggable(
                     orientation = Orientation.Vertical,
@@ -979,10 +1013,12 @@ fun AudioPlayerOverlay(
                             }
                         }
                     } else {
-                        LiveTranscriptPane(
+                        LiveTranscriptPaneWithPosition(
+                            player = player,
+                            scrubbing = scrubbing,
+                            scrubPosition = scrubPosition,
                             cues = transcriptCues,
                             isLoading = transcriptLoading,
-                            positionMs = if (scrubbing) scrubPosition.toLong() else state.positionMs,
                             onSeekToCue = { cue ->
                                 haptics.tick()
                                 player.seekTo(cue.startMs)
@@ -1177,57 +1213,14 @@ fun AudioPlayerOverlay(
                 Spacer(Modifier.weight(0.06f))
 
                 // --- Scrubber & 3-Column Tabular Time Row ---
-                val currentMs = if (scrubbing) scrubPosition.toLong() else state.positionMs
-                val remainingMs = (duration - currentMs).coerceAtLeast(0L)
-
-                Slider(
-                    value = (if (scrubbing) scrubPosition else animatedPosition)
-                        .coerceIn(0f, duration.toFloat().coerceAtLeast(1f)),
-                    onValueChange = {
-                        scrubbing = true
-                        scrubPosition = it
-                    },
-                    onValueChangeFinished = {
-                        player.seekTo(scrubPosition.toLong())
-                        scrubbing = false
-                    },
-                    valueRange = 0f..duration.toFloat().coerceAtLeast(1f),
-                    colors = SliderDefaults.colors(
-                        thumbColor = SparkPalette.Amber,
-                        activeTrackColor = SparkPalette.Amber,
-                        inactiveTrackColor = SparkPalette.Line.copy(alpha = 0.7f)
-                    ),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(28.dp)
+                OverlayScrubberSection(
+                    player = player,
+                    durationMs = duration,
+                    failed = state.failed,
+                    buffering = state.buffering,
+                    scrubbing = scrubbing,
+                    scrubPosition = scrubPosition
                 )
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = formatMinSec(currentMs),
-                        color = SparkPalette.Muted,
-                        style = SparkType.meta.tabular()
-                    )
-                    Text(
-                        text = when {
-                            duration > 0 -> "${formatMinSec(remainingMs)} left"
-                            state.failed -> "Stream error"
-                            state.buffering -> "Connecting"
-                            else -> "Streaming"
-                        },
-                        color = if (state.failed) SparkPalette.Clay else SparkPalette.Muted,
-                        style = SparkType.meta.tabular()
-                    )
-                    Text(
-                        text = if (duration > 0) "-${formatMinSec(remainingMs)}" else "--:--",
-                        color = SparkPalette.Muted,
-                        style = SparkType.meta.tabular()
-                    )
-                }
 
                 Spacer(Modifier.weight(0.08f))
 
@@ -1241,7 +1234,7 @@ fun AudioPlayerOverlay(
                     ChapterSkipButton(
                         isNext = false,
                         onClick = {
-                            if (state.positionMs > 3000L) {
+                            if (player.snapshot().positionMs > 3000L) {
                                 player.seekTo(0L)
                             } else {
                                 val didSkip = player.playPreviousChapter()
@@ -1518,18 +1511,118 @@ private fun isSameAudioUrl(a: String?, b: String?): Boolean {
 }
 
 @Composable
+private fun OverlayScrubberSection(
+    player: AudioPlayerBox,
+    durationMs: Long,
+    failed: Boolean,
+    buffering: Boolean,
+    scrubbing: MutableState<Boolean>,
+    scrubPosition: MutableFloatState
+) {
+    val initialPosition = remember(player) { player.snapshot().positionMs }
+    val positionMs by remember(player) {
+        player.state.map { it.positionMs }.distinctUntilChanged()
+    }.collectAsStateWithLifecycle(initialValue = initialPosition)
+    val animatedPosition by animateFloatAsState(
+        targetValue = positionMs.toFloat(),
+        animationSpec = tween(durationMillis = 500, easing = LinearEasing),
+        label = "audio position"
+    )
+    val isScrubbing = scrubbing.value
+    val currentMs = if (isScrubbing) scrubPosition.floatValue.toLong() else positionMs
+    val remainingMs = (durationMs - currentMs).coerceAtLeast(0L)
+
+    Column {
+        Slider(
+            value = (if (isScrubbing) scrubPosition.floatValue else animatedPosition)
+                .coerceIn(0f, durationMs.toFloat().coerceAtLeast(1f)),
+            onValueChange = {
+                scrubbing.value = true
+                scrubPosition.floatValue = it
+            },
+            onValueChangeFinished = {
+                player.seekTo(scrubPosition.floatValue.toLong())
+                scrubbing.value = false
+            },
+            valueRange = 0f..durationMs.toFloat().coerceAtLeast(1f),
+            colors = SliderDefaults.colors(
+                thumbColor = SparkPalette.Amber,
+                activeTrackColor = SparkPalette.Amber,
+                inactiveTrackColor = SparkPalette.Line.copy(alpha = 0.7f)
+            ),
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(28.dp)
+        )
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = formatMinSec(currentMs),
+                color = SparkPalette.Muted,
+                style = SparkType.meta.tabular()
+            )
+            Text(
+                text = when {
+                    durationMs > 0 -> "${formatMinSec(remainingMs)} left"
+                    failed -> "Stream error"
+                    buffering -> "Connecting"
+                    else -> "Streaming"
+                },
+                color = if (failed) SparkPalette.Clay else SparkPalette.Muted,
+                style = SparkType.meta.tabular()
+            )
+            Text(
+                text = if (durationMs > 0) "-${formatMinSec(remainingMs)}" else "--:--",
+                color = SparkPalette.Muted,
+                style = SparkType.meta.tabular()
+            )
+        }
+    }
+}
+
+@Composable
+private fun LiveTranscriptPaneWithPosition(
+    player: AudioPlayerBox,
+    scrubbing: MutableState<Boolean>,
+    scrubPosition: MutableFloatState,
+    cues: List<SubtitleCueDto>,
+    isLoading: Boolean,
+    onSeekToCue: (SubtitleCueDto) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val initialPosition = remember(player) { player.snapshot().positionMs }
+    val positionMs by remember(player) {
+        player.state.map { it.positionMs }.distinctUntilChanged()
+    }.collectAsStateWithLifecycle(initialValue = initialPosition)
+    val activeIndex by remember(cues) {
+        derivedStateOf {
+            val pos = if (scrubbing.value) scrubPosition.floatValue.toLong() else positionMs
+            val exact = cues.indexOfFirst { pos in it.startMs..it.endMs }
+            if (exact >= 0) exact else cues.indexOfLast { it.startMs <= pos }
+        }
+    }
+    LiveTranscriptPane(
+        cues = cues,
+        isLoading = isLoading,
+        activeIndex = activeIndex,
+        onSeekToCue = onSeekToCue,
+        modifier = modifier
+    )
+}
+
+@Composable
 private fun LiveTranscriptPane(
     cues: List<SubtitleCueDto>,
     isLoading: Boolean,
-    positionMs: Long,
+    activeIndex: Int,
     onSeekToCue: (SubtitleCueDto) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val listState = rememberLazyListState()
-    val activeIndex = remember(cues, positionMs) {
-        val exact = cues.indexOfFirst { positionMs in it.startMs..it.endMs }
-        if (exact >= 0) exact else cues.indexOfLast { it.startMs <= positionMs }
-    }
 
     LaunchedEffect(activeIndex, cues.size) {
         if (activeIndex >= 0 && cues.isNotEmpty()) {

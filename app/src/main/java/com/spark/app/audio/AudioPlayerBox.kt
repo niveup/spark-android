@@ -97,6 +97,12 @@ class AudioPlayerBox(context: Context) {
     )
     val state: StateFlow<AudioUi> = _state.asStateFlow()
 
+    /**
+     * Current UI state snapshot for non-composition reads (event handlers, remembered
+     * initial values for `collectAsStateWithLifecycle`).
+     */
+    fun snapshot(): AudioUi = _state.value
+
     private val preloadManager = AudioPreloadManager(appContext)
     private var playlist: List<PlaylistItem> = emptyList()
     private var currentPlaylistIndex: Int = -1
