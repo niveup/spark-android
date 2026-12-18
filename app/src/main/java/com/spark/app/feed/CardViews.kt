@@ -55,6 +55,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -280,9 +281,10 @@ fun CardView(
     val coroutineScope = rememberCoroutineScope()
     val context = LocalContext.current
 
-    val saved = state.saved.contains(card.id)
-    val liked = state.liked.contains(card.id)
-    val disliked = state.disliked.contains(card.id)
+    // Derived per-card flags so only the affected card recomposes when interactions change.
+    val saved by remember(card.id) { derivedStateOf { state.saved.contains(card.id) } }
+    val liked by remember(card.id) { derivedStateOf { state.liked.contains(card.id) } }
+    val disliked by remember(card.id) { derivedStateOf { state.disliked.contains(card.id) } }
     val isTtsSpeaking by tts.isSpeaking.collectAsStateWithLifecycle()
 
     LaunchedEffect(isTtsSpeaking) {
@@ -297,6 +299,8 @@ fun CardView(
 
     val doubleTapBurst = remember { Animatable(0f) }
     var tapBurstOffset by remember { mutableStateOf(Offset.Zero) }
+    // Boolean gate keeps per-frame burst animation updates out of CardView composition.
+    var burstVisible by remember { mutableStateOf(false) }
 
     val atmosphere = remember(card.type) { card.type.atmosphere() }
     val parsedBookTitle = remember(card.bookLine, card.source, card.topic) {
@@ -346,11 +350,13 @@ fun CardView(
                         }
                         haptics.confirm()
                         coroutineScope.launch {
+                            burstVisible = true
                             doubleTapBurst.snapTo(0f)
                             doubleTapBurst.animateTo(
                                 targetValue = 1f,
                                 animationSpec = tween(520, easing = FastOutSlowInEasing)
                             )
+                            burstVisible = false
                         }
                     },
                     onLongPress = {
@@ -603,10 +609,10 @@ fun CardView(
         }
 
         // Localized Double-Tap Spark / Heart Bloom at exact tap Offset
-        if (doubleTapBurst.value > 0f && doubleTapBurst.value < 1f) {
+        if (burstVisible) {
             DoubleTapSparkBloom(
                 origin = tapBurstOffset,
-                progress = doubleTapBurst.value
+                progress = { doubleTapBurst.value }
             )
         }
     }
@@ -1203,16 +1209,6 @@ private fun QuoteCenterStage(
         }
     }
 
-    val infiniteTransition = rememberInfiniteTransition(label = "quoteMarkPulse")
-    val markScale by infiniteTransition.animateFloat(
-        initialValue = 1f,
-        targetValue = 1.06f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 2_400, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "quoteMarkScale"
-    )
     val quoteHighlightBg by animateColorAsState(
         targetValue = if (highlighted) SparkPalette.Amber.copy(alpha = 0.09f) else Color.Transparent,
         animationSpec = tween(200),
@@ -1233,11 +1229,7 @@ private fun QuoteCenterStage(
             fontFamily = SparkFont.Display,
             fontSize = 54.sp,
             lineHeight = 46.sp,
-            color = SparkPalette.Amber,
-            modifier = Modifier.graphicsLayer {
-                scaleX = markScale
-                scaleY = markScale
-            }
+            color = SparkPalette.Amber
         )
 
         Spacer(Modifier.height(4.dp))
@@ -2111,14 +2103,13 @@ private fun ThumbActionBar(
 @Composable
 private fun DoubleTapSparkBloom(
     origin: Offset,
-    progress: Float
+    progress: () -> Float
 ) {
-    val alpha = (1f - progress).coerceIn(0f, 1f)
-    val ringScale = 0.4f + progress * 1.4f
-    val starScale = 0.7f + progress * 0.75f
-
     Box(modifier = Modifier.fillMaxSize()) {
         Canvas(modifier = Modifier.fillMaxSize()) {
+            val p = progress().coerceIn(0f, 1f)
+            val alpha = 1f - p
+            val ringScale = 0.4f + p * 1.4f
             val center = origin
             val ringRadius = 34.dp.toPx() * ringScale
             drawCircle(
@@ -2128,8 +2119,8 @@ private fun DoubleTapSparkBloom(
                 style = Stroke(width = 1.6.dp.toPx())
             )
             // 4 tiny sparks radiating outward on diagonals
-            val sparkDistance = 24.dp.toPx() + 30.dp.toPx() * progress
-            val sparkRadius = 2.6.dp.toPx() * (1f - progress * 0.5f)
+            val sparkDistance = 24.dp.toPx() + 30.dp.toPx() * p
+            val sparkRadius = 2.6.dp.toPx() * (1f - p * 0.5f)
             for (i in 0 until 4) {
                 val angle = (Math.PI / 4.0) + i * (Math.PI / 2.0)
                 val sx = center.x + (sparkDistance * cos(angle)).toFloat()
@@ -2143,17 +2134,21 @@ private fun DoubleTapSparkBloom(
         }
 
         SparkStarGlyph(
-            color = SparkPalette.Amber.copy(alpha = alpha),
+            color = SparkPalette.Amber,
             modifier = Modifier
                 .offset {
+                    val p = progress().coerceIn(0f, 1f)
                     val halfPx = 24.dp.roundToPx()
                     IntOffset(
                         x = (origin.x.roundToInt() - halfPx),
-                        y = (origin.y.roundToInt() - halfPx - (progress * 26.dp.toPx()).roundToInt())
+                        y = (origin.y.roundToInt() - halfPx - (p * 26.dp.toPx()).roundToInt())
                     )
                 }
                 .size(48.dp)
                 .graphicsLayer {
+                    val p = progress().coerceIn(0f, 1f)
+                    val starScale = 0.7f + p * 0.75f
+                    alpha = 1f - p
                     scaleX = starScale
                     scaleY = starScale
                 }
