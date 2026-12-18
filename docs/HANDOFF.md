@@ -193,6 +193,17 @@ Scope = **app UI, interaction, local cache presentation, and client-side animati
 
 **UI polish is not yet complete** — tab-transition frame pacing, TalkBack review, and physical haptic intensity remain open. *UI polish is due now.*
 
+## Performance pass (Dec 2026) — `perf/performance-pass`
+Goal: cut unnecessary recomposition and main-thread work. No dependencies added, no schema/auth/API changes, no visual redesign beyond one noted animation removal.
+
+- **App shell (`AppNav.kt`):** Feed/saved/stats/deck/item-open flows are collected inside only the active tab branch instead of at the root, so deck or interaction changes no longer recompose the whole shell. The audio overlay observes only whether a stream exists (`hasAudio`), not the 250 ms position ticks. Feed seeding still runs from a coroutine. Bottom-nav icon lift is read in `graphicsLayer`.
+- **Reels (`FeedScreen.kt`):** Pager page/settled-page side effects use `snapshotFlow` in coroutines. Progress bar, session pill (page + remaining minutes), and first-card hint are isolated composables so page changes and timer ticks only recompose those small nodes. Per-card swipe transforms remain in `graphicsLayer`.
+- **Cards (`CardViews.kt`):** Double-tap spark burst is gated by a boolean and its progress is read inside draw/layout/layer, so burst frames no longer recompose `CardView`. Per-card saved/liked/disliked flags use `derivedStateOf`, so interacting with one card does not recompose every card. The decorative quote-mark pulse in `QuoteCenterStage` was removed to eliminate a perpetual animation while reading.
+- **Home (`HomeScreen.kt`):** Scroll-collapse effects (header padding/logo, divider alpha, lede fade) are read in layout/draw/graphicsLayer rather than composition. Saved-review pager header is its own composable; session-progress animation moved into `PickCard`.
+- **Audio (`AudioPlayerOverlay.kt`, `AudioPlayerBox.kt`):** Mini and full players ignore position ticks in their outer chrome; the mini progress bar, scrubber/time row, and live transcript observe `positionMs` in their own small composables (transcript derives only the active cue index). Drag-to-dismiss scrim and sheet transform read drag/back progress in draw/graphicsLayer. Added `AudioPlayerBox.snapshot()` for non-composition/initial-value reads.
+- **Main thread (`MainActivity.kt`):** Transient audio cache cleanup runs on a single daemon executor instead of walking cache directories on lifecycle callbacks.
+- **Not yet verified on device:** no phone was attached via adb during this pass, so frame traces and manual feel checks are pending. Local verification: `.\gradlew.bat --max-workers=2 -x adbReverseDev :app:lintDebug :app:testDebugUnitTest :app:assembleDebug :app:compileDebugAndroidTestKotlin` passed (lint 0 errors, unit tests passed, debug APK assembled, androidTest compiled). No measured speed-up multiplier is claimed without a phone trace.
+
 ## Feature change (Nov 2026) — Saved opens the card in Reels
 Owner diagram: *the saved row stores one key; clicking it opens that reel in the Reels section; online the key is mapped back to the reel, offline the same key is looked up on the device and, if it is not there, the offline deck is shown.*
 
