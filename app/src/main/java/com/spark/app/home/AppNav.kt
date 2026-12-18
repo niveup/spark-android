@@ -37,7 +37,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -212,19 +211,12 @@ fun AppNav(
             return BooksViewModel(api, tokens) as T
         }
     })
-    val booksState by booksVm.state.collectAsStateWithLifecycle()
     val meVm: MeViewModel = viewModel(factory = object : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: Class<T>): T {
             return MeViewModel(api, tokens) as T
         }
     })
-    val feed by feedVm.state.collectAsStateWithLifecycle()
-    val saved by savedVm.state.collectAsStateWithLifecycle()
-    val stats by meVm.state.collectAsStateWithLifecycle()
-    val deckRefresh by feedVm.deckRefreshState.collectAsStateWithLifecycle()
-    val itemOpen by feedVm.itemOpenState.collectAsStateWithLifecycle()
-    val pendingSync by sync.pending.collectAsStateWithLifecycle()
     val state = remember { FeedState() }
     LaunchedEffect(Unit) {
         feedVm.load(onDeckReplaced = state::resetSession)
@@ -234,29 +226,11 @@ fun AppNav(
     }
 
     // The server is the source of truth for saved/rated state — seed each fresh load.
-    LaunchedEffect(feed) {
-        (feed as? FeedUiState.Content)?.let { state.seedFrom(it.cards) }
-    }
-
-    val currentFeed = feed
-    val feedContent = currentFeed as? FeedUiState.Content
-    val feedCards = feedContent?.cards.orEmpty()
-    val sessionTotal = feedCards.size
-    val nextCard = feedCards.getOrNull(state.seenCount.takeIf { it < sessionTotal } ?: -1)
-    val dailyQuote = feedCards.firstOrNull { card ->
-        card.type == CardType.QUOTE &&
-            card.grounded &&
-            card.id != nextCard?.id
-    }
-
-    val savedFromLibrary = (saved as? SavedUiState.Content)?.cards.orEmpty()
-    val savedFromDeck = feedCards.filter { it.saved || state.saved.contains(it.id) }
-    val reviewCards = remember(savedFromLibrary, savedFromDeck, dailyQuote) {
-        val combined = (savedFromLibrary + savedFromDeck).distinctBy { it.id }
-        when {
-            combined.isNotEmpty() -> combined.take(5)
-            dailyQuote != null -> listOf(dailyQuote)
-            else -> emptyList()
+    // Collected in a coroutine instead of composition state so deck updates never
+    // recompose the app shell.
+    LaunchedEffect(feedVm) {
+        feedVm.state.collect { ui ->
+            (ui as? FeedUiState.Content)?.let { state.seedFrom(it.cards) }
         }
     }
 
@@ -326,11 +300,6 @@ fun AppNav(
         }
     }
 
-    val openingLabel = when (itemOpen) {
-        is ItemOpenState.Opening -> "Opening…"
-        is ItemOpenState.Unavailable -> "Not on this phone"
-        else -> null
-    }
     val tts = remember { TtsHelper(context.applicationContext) }
     DisposableEffect(Unit) {
         onDispose { tts.shutdown() }
@@ -419,9 +388,9 @@ fun AppNav(
     var minuteLimit by remember { mutableStateOf(settings.minuteLimit) }
 
     var savedQuery by rememberSaveable { mutableStateOf("") }
-    LaunchedEffect(showSavedSheet, savedQuery, pendingSync) {
+    LaunchedEffect(showSavedSheet, savedQuery) {
         if (showSavedSheet) {
-            savedVm.showCached(savedQuery, force = pendingSync > 0)
+            savedVm.showCached(savedQuery, force = sync.pending.value > 0)
             if (savedQuery.isNotBlank()) delay(300)
             withTimeoutOrNull(2_000) { sync.awaitFlush() }
             if (sync.pending.value > 0) sync.flush()
@@ -490,165 +459,212 @@ fun AppNav(
                 ) { activeTab ->
                     tabStateHolder.SaveableStateProvider(activeTab.name) {
                         when (activeTab) {
-                            Tab.HOME -> HomeScreen(
-                                seenCount = state.seenCount,
-                                savedCount = state.saved.size,
-                                cardLimit = feedContent?.cards?.size ?: cardLimit,
-                                minuteLimit = feedContent?.minuteLimit ?: minuteLimit,
-                                deckSize = when (currentFeed) {
-                                    is FeedUiState.Loading -> null
-                                    is FeedUiState.Content -> currentFeed.cards.size
-                                    is FeedUiState.Error, is FeedUiState.Empty -> 0
-                                },
-                                deckErrorMessage = (currentFeed as? FeedUiState.Error)?.message,
-                                offline = isOffline,
-                                onRetryConnection = {
-                                    onRetryConnection()
-                                    feedVm.load(onDeckReplaced = state::resetSession)
-                                },
-                                onRetryDeck = { feedVm.load(onDeckReplaced = state::resetSession) },
-                                nextCard = nextCard,
-                                dailyQuote = dailyQuote,
-                                reviewCards = reviewCards,
-                                onOpenReviewCard = { card ->
-                                    suppressNextReelsRefresh = true
-                                    navigateToTab(Tab.REELS)
-                                    feedVm.openSavedItem(
-                                        itemId = card.id,
-                                        offlineOnly = isOffline,
-                                        onDeckReplaced = state::resetSession
-                                    )
-                                },
-                                onRefreshDeck = {
-                                    feedVm.refreshDeck(
-                                        onDeckReplaced = state::resetSession,
-                                        offlineOnly = isOffline
-                                    )
-                                },
-                                bottomClearance = if (activeTab != Tab.REELS && hasAudio) 180.dp else 100.dp,
-                                onOpenReels = { navigateToTab(Tab.REELS) },
-                                onOpenSaved = { showSavedSheet = true },
-                                onOpenMe = { navigateToTab(Tab.ME) }
-                            )
-                            Tab.REELS -> when (val f = feed) {
-                                is FeedUiState.Loading -> CenteredFullScreen {
-                                    LoadingState("Fetching today's cards…")
+                            Tab.HOME -> {
+                                val feed by feedVm.state.collectAsStateWithLifecycle()
+                                val saved by savedVm.state.collectAsStateWithLifecycle()
+                                val currentFeed = feed
+                                val feedContent = currentFeed as? FeedUiState.Content
+                                val feedCards = feedContent?.cards.orEmpty()
+                                val sessionTotal = feedCards.size
+                                val nextCard = feedCards.getOrNull(
+                                    state.seenCount.takeIf { it < sessionTotal } ?: -1
+                                )
+                                val dailyQuote = feedCards.firstOrNull { card ->
+                                    card.type == CardType.QUOTE &&
+                                        card.grounded &&
+                                        card.id != nextCard?.id
                                 }
-                                is FeedUiState.Empty -> CenteredFullScreen {
-                                    EmptyState(
-                                        text = "You've seen every card — tap below to shuffle a fresh mix.",
-                                        actionLabel = "Read them again",
-                                        onAction = {
-                                            feedVm.load(
-                                                refill = true,
-                                                forceReplace = true,
-                                                onDeckReplaced = state::resetSession
-                                            )
-                                        }
-                                    )
+                                val savedFromLibrary = (saved as? SavedUiState.Content)?.cards.orEmpty()
+                                val savedFromDeck = feedCards.filter { card ->
+                                    card.saved || state.saved.contains(card.id)
                                 }
-                                is FeedUiState.Error -> CenteredFullScreen {
-                                    ErrorState(
-                                        f.message,
-                                        onRetry = { feedVm.load(onDeckReplaced = state::resetSession) }
-                                    )
+                                val reviewCards = remember(savedFromLibrary, savedFromDeck, dailyQuote) {
+                                    val combined = (savedFromLibrary + savedFromDeck).distinctBy { it.id }
+                                    when {
+                                        combined.isNotEmpty() -> combined.take(5)
+                                        dailyQuote != null -> listOf(dailyQuote)
+                                        else -> emptyList()
+                                    }
                                 }
-                                is FeedUiState.Content -> key(f.deckGeneration) {
-                                    FeedScreen(
-                                        state = state,
-                                        cards = f.cards,
-                                        cardLimit = f.cardLimit,
-                                        minuteLimit = f.minuteLimit,
-                                        startedAtElapsedMs = f.startedAtElapsedMs,
-                                        offline = f.offline || isOffline,
-                                        openingLabel = openingLabel,
-                                        deckRefreshState = deckRefresh,
-                                        hasMore = f.hasMore,
-                                        onReadDeckAgain = {
-                                            feedVm.refreshDeck(
-                                                onDeckReplaced = state::resetSession,
-                                                offlineOnly = f.offline || isOffline
-                                            )
-                                        },
-                                        onRetry = if (f.offline || isOffline) ({
-                                            onRetryConnection()
-                                            feedVm.load(
-                                                refill = true,
-                                                onDeckReplaced = state::resetSession
-                                            )
-                                        }) else null,
-                                        tts = tts,
-                                        sync = sync,
-                                        player = player,
-                                        onOpenAudioPlayer = { showAudioPlayer = true },
-                                        onSessionFinished = { reason ->
-                                            feedVm.closeSession(reason, state.seenCount)
-                                            sync.flush()
-                                        },
-                                        onCloseApp = onCloseApp,
-                                        onZenModeChange = { zenMode = it },
-                                        bottomNavClearance = if (zenMode) 16.dp else 84.dp
-                                    )
+                                HomeScreen(
+                                    seenCount = state.seenCount,
+                                    savedCount = state.saved.size,
+                                    cardLimit = feedContent?.cards?.size ?: cardLimit,
+                                    minuteLimit = feedContent?.minuteLimit ?: minuteLimit,
+                                    deckSize = when (currentFeed) {
+                                        is FeedUiState.Loading -> null
+                                        is FeedUiState.Content -> currentFeed.cards.size
+                                        is FeedUiState.Error, is FeedUiState.Empty -> 0
+                                    },
+                                    deckErrorMessage = (currentFeed as? FeedUiState.Error)?.message,
+                                    offline = isOffline,
+                                    onRetryConnection = {
+                                        onRetryConnection()
+                                        feedVm.load(onDeckReplaced = state::resetSession)
+                                    },
+                                    onRetryDeck = { feedVm.load(onDeckReplaced = state::resetSession) },
+                                    nextCard = nextCard,
+                                    dailyQuote = dailyQuote,
+                                    reviewCards = reviewCards,
+                                    onOpenReviewCard = { card ->
+                                        suppressNextReelsRefresh = true
+                                        navigateToTab(Tab.REELS)
+                                        feedVm.openSavedItem(
+                                            itemId = card.id,
+                                            offlineOnly = isOffline,
+                                            onDeckReplaced = state::resetSession
+                                        )
+                                    },
+                                    onRefreshDeck = {
+                                        feedVm.refreshDeck(
+                                            onDeckReplaced = state::resetSession,
+                                            offlineOnly = isOffline
+                                        )
+                                    },
+                                    bottomClearance = if (activeTab != Tab.REELS && hasAudio) 180.dp else 100.dp,
+                                    onOpenReels = { navigateToTab(Tab.REELS) },
+                                    onOpenSaved = { showSavedSheet = true },
+                                    onOpenMe = { navigateToTab(Tab.ME) }
+                                )
+                            }
+                            Tab.REELS -> {
+                                val feed by feedVm.state.collectAsStateWithLifecycle()
+                                val deckRefresh by feedVm.deckRefreshState.collectAsStateWithLifecycle()
+                                val itemOpen by feedVm.itemOpenState.collectAsStateWithLifecycle()
+                                val openingLabel = when (itemOpen) {
+                                    is ItemOpenState.Opening -> "Opening…"
+                                    is ItemOpenState.Unavailable -> "Not on this phone"
+                                    else -> null
+                                }
+                                when (val f = feed) {
+                                    is FeedUiState.Loading -> CenteredFullScreen {
+                                        LoadingState("Fetching today's cards…")
+                                    }
+                                    is FeedUiState.Empty -> CenteredFullScreen {
+                                        EmptyState(
+                                            text = "You've seen every card — tap below to shuffle a fresh mix.",
+                                            actionLabel = "Read them again",
+                                            onAction = {
+                                                feedVm.load(
+                                                    refill = true,
+                                                    forceReplace = true,
+                                                    onDeckReplaced = state::resetSession
+                                                )
+                                            }
+                                        )
+                                    }
+                                    is FeedUiState.Error -> CenteredFullScreen {
+                                        ErrorState(
+                                            f.message,
+                                            onRetry = { feedVm.load(onDeckReplaced = state::resetSession) }
+                                        )
+                                    }
+                                    is FeedUiState.Content -> key(f.deckGeneration) {
+                                        FeedScreen(
+                                            state = state,
+                                            cards = f.cards,
+                                            cardLimit = f.cardLimit,
+                                            minuteLimit = f.minuteLimit,
+                                            startedAtElapsedMs = f.startedAtElapsedMs,
+                                            offline = f.offline || isOffline,
+                                            openingLabel = openingLabel,
+                                            deckRefreshState = deckRefresh,
+                                            hasMore = f.hasMore,
+                                            onReadDeckAgain = {
+                                                feedVm.refreshDeck(
+                                                    onDeckReplaced = state::resetSession,
+                                                    offlineOnly = f.offline || isOffline
+                                                )
+                                            },
+                                            onRetry = if (f.offline || isOffline) ({
+                                                onRetryConnection()
+                                                feedVm.load(
+                                                    refill = true,
+                                                    onDeckReplaced = state::resetSession
+                                                )
+                                            }) else null,
+                                            tts = tts,
+                                            sync = sync,
+                                            player = player,
+                                            onOpenAudioPlayer = { showAudioPlayer = true },
+                                            onSessionFinished = { reason ->
+                                                feedVm.closeSession(reason, state.seenCount)
+                                                sync.flush()
+                                            },
+                                            onCloseApp = onCloseApp,
+                                            onZenModeChange = { zenMode = it },
+                                            bottomNavClearance = if (zenMode) 16.dp else 84.dp
+                                        )
+                                    }
                                 }
                             }
-                            Tab.BOOKS -> BooksScreen(
-                                state = booksState,
-                                onRetry = { booksVm.load(force = true) },
-                                offline = isOffline,
-                                onRetryConnection = {
-                                    onRetryConnection()
-                                    booksVm.load(force = true)
-                                },
-                                onOpenReels = { navigateToTab(Tab.REELS) },
-                                onOpenChapterInReels = { chapterId ->
-                                    suppressNextReelsRefresh = true
-                                    navigateToTab(Tab.REELS)
-                                    feedVm.openSavedItem(
-                                        itemId = chapterId,
-                                        offlineOnly = isOffline,
-                                        onDeckReplaced = state::resetSession
-                                    )
-                                },
-                                onOpenMe = { navigateToTab(Tab.ME) },
-                                player = player,
-                                onOpenAudioPlayer = { showAudioPlayer = true },
-                                bottomClearance = if (hasAudio) 180.dp else 100.dp
-                            )
-                            Tab.ME -> MeScreen(
-                                stats = stats,
-                                deckRefreshState = deckRefresh,
-                                offline = isOffline,
-                                onRetryConnection = onRetryConnection,
-                                cardLimit = cardLimit,
-                                minuteLimit = minuteLimit,
-                                pendingSync = pendingSync,
-                                onCardLimitDelta = { delta ->
-                                    val next = SettingsStore.clampCards(cardLimit + delta)
-                                    cardLimit = next
-                                    settings.cardLimit = next
-                                },
-                                onMinuteLimitDelta = { delta ->
-                                    val next = SettingsStore.clampMinutes(minuteLimit + delta)
-                                    minuteLimit = next
-                                    settings.minuteLimit = next
-                                },
-                                onRetryStats = { meVm.refresh() },
-                                deckState = currentFeed,
-                                onRefreshDeck = {
-                                    feedVm.refreshDeck(
-                                        onDeckReplaced = state::resetSession,
-                                        offlineOnly = isOffline
-                                    )
-                                },
-                                bottomClearance = if (hasAudio) 180.dp else 96.dp,
-                                cachedCount = cachedCount,
-                                onClearCache = {
-                                    scope.launch {
-                                        offline.clearCachedCards()
-                                    }
-                                },
-                                onLogout = onLogout
-                            )
+                            Tab.BOOKS -> {
+                                val booksState by booksVm.state.collectAsStateWithLifecycle()
+                                BooksScreen(
+                                    state = booksState,
+                                    onRetry = { booksVm.load(force = true) },
+                                    offline = isOffline,
+                                    onRetryConnection = {
+                                        onRetryConnection()
+                                        booksVm.load(force = true)
+                                    },
+                                    onOpenReels = { navigateToTab(Tab.REELS) },
+                                    onOpenChapterInReels = { chapterId ->
+                                        suppressNextReelsRefresh = true
+                                        navigateToTab(Tab.REELS)
+                                        feedVm.openSavedItem(
+                                            itemId = chapterId,
+                                            offlineOnly = isOffline,
+                                            onDeckReplaced = state::resetSession
+                                        )
+                                    },
+                                    onOpenMe = { navigateToTab(Tab.ME) },
+                                    player = player,
+                                    onOpenAudioPlayer = { showAudioPlayer = true },
+                                    bottomClearance = if (hasAudio) 180.dp else 100.dp
+                                )
+                            }
+                            Tab.ME -> {
+                                val feed by feedVm.state.collectAsStateWithLifecycle()
+                                val stats by meVm.state.collectAsStateWithLifecycle()
+                                val deckRefresh by feedVm.deckRefreshState.collectAsStateWithLifecycle()
+                                val pendingSync by sync.pending.collectAsStateWithLifecycle()
+                                MeScreen(
+                                    stats = stats,
+                                    deckRefreshState = deckRefresh,
+                                    offline = isOffline,
+                                    onRetryConnection = onRetryConnection,
+                                    cardLimit = cardLimit,
+                                    minuteLimit = minuteLimit,
+                                    pendingSync = pendingSync,
+                                    onCardLimitDelta = { delta ->
+                                        val next = SettingsStore.clampCards(cardLimit + delta)
+                                        cardLimit = next
+                                        settings.cardLimit = next
+                                    },
+                                    onMinuteLimitDelta = { delta ->
+                                        val next = SettingsStore.clampMinutes(minuteLimit + delta)
+                                        minuteLimit = next
+                                        settings.minuteLimit = next
+                                    },
+                                    onRetryStats = { meVm.refresh() },
+                                    deckState = feed,
+                                    onRefreshDeck = {
+                                        feedVm.refreshDeck(
+                                            onDeckReplaced = state::resetSession,
+                                            offlineOnly = isOffline
+                                        )
+                                    },
+                                    bottomClearance = if (hasAudio) 180.dp else 96.dp,
+                                    cachedCount = cachedCount,
+                                    onClearCache = {
+                                        scope.launch {
+                                            offline.clearCachedCards()
+                                        }
+                                    },
+                                    onLogout = onLogout
+                                )
+                            }
                         }
                     }
                 }
@@ -704,6 +720,8 @@ fun AppNav(
                 ) + fadeOut(tween(SparkMotion.FadeOutMs)),
                 modifier = Modifier.zIndex(80f)
             ) {
+                val saved by savedVm.state.collectAsStateWithLifecycle()
+                val itemOpen by feedVm.itemOpenState.collectAsStateWithLifecycle()
                 var savedBackProgress by remember { mutableFloatStateOf(0f) }
                 LaunchedEffect(showSavedSheet) {
                     if (showSavedSheet) savedBackProgress = 0f
@@ -786,15 +804,16 @@ fun AppNav(
                 }
             }
 
-            // In-window AudioPlayerOverlay inside SharedTransitionLayout
-            val audioState by player.state.collectAsStateWithLifecycle()
-            LaunchedEffect(hasAudio, audioState.url) {
-                if (!hasAudio && audioState.url == null) {
+            // In-window AudioPlayerOverlay inside SharedTransitionLayout.
+            // Only observe whether audio is loaded here (not playback position) so
+            // position ticks never recompose the app shell.
+            LaunchedEffect(hasAudio) {
+                if (!hasAudio) {
                     showAudioPlayer = false
                 }
             }
             AnimatedVisibility(
-                visible = showAudioPlayer && (hasAudio || audioState.url != null),
+                visible = showAudioPlayer && hasAudio,
                 enter = fadeIn(tween(SparkMotion.FadeInMs)),
                 exit = fadeOut(tween(SparkMotion.FadeOutMs)),
                 modifier = Modifier.zIndex(90f)
@@ -922,7 +941,7 @@ private fun RowScope.SparkBottomBarItem(
         animationSpec = tween(durationMillis = 180),
         label = "tabTint"
     )
-    val iconLift by animateDpAsState(
+    val iconLift = animateDpAsState(
         targetValue = if (selected) (-1.5).dp else 0.dp,
         animationSpec = spring(
             dampingRatio = Spring.DampingRatioMediumBouncy,
@@ -968,8 +987,10 @@ private fun RowScope.SparkBottomBarItem(
             tint = tint,
             modifier = Modifier
                 .size(20.dp)
-                .offset(y = iconLift)
-                .graphicsLayer { rotationZ = iconTilt.value }
+                .graphicsLayer {
+                    translationY = iconLift.value.toPx()
+                    rotationZ = iconTilt.value
+                }
         )
         Spacer(Modifier.height(2.dp))
         Text(
