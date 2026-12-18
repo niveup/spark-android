@@ -21,12 +21,20 @@ import com.spark.app.feed.DoneScreen
 import com.spark.app.feed.FinishReason
 import com.spark.app.home.AppRoot
 import com.spark.app.ui.theme.SparkTheme
+import java.util.concurrent.Executors
+import java.util.concurrent.RejectedExecutionException
 
 /** Action sent by the "I'm bored" app shortcut (res/xml/shortcuts.xml). */
 const val ACTION_OPEN_REELS = "com.spark.app.action.OPEN_REELS"
 
 class MainActivity : ComponentActivity() {
     private var pendingOpenReels by mutableStateOf(false)
+
+    // Cache cleanup walks the app cache directories; keep it off the main thread so
+    // lifecycle callbacks (cold start, minimize, resume) never drop frames.
+    private val cacheCleanupExecutor = Executors.newSingleThreadExecutor { runnable ->
+        Thread(runnable, "spark-cache-cleanup").apply { isDaemon = true }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -77,6 +85,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onDestroy() {
         clearTransientAudioCache()
+        cacheCleanupExecutor.shutdown()
         super.onDestroy()
     }
 
@@ -85,19 +94,26 @@ class MainActivity : ComponentActivity() {
      * closes, screen turns off, or app is minimized/closed.
      */
     private fun clearTransientAudioCache() {
+        val dirs = listOf(cacheDir, codeCacheDir, externalCacheDir).filterNotNull()
         try {
-            listOf(cacheDir, codeCacheDir, externalCacheDir).filterNotNull().forEach { dir ->
-                dir.walkTopDown().forEach { file ->
-                    if (file.isFile && (
-                        file.extension.lowercase() in listOf("mp3", "m4a", "webm", "ogg", "wav", "aac") ||
-                        file.name.contains("media", ignoreCase = true) ||
-                        file.name.contains("exoplayer", ignoreCase = true)
-                    )) {
-                        file.delete()
+            cacheCleanupExecutor.execute {
+                try {
+                    dirs.forEach { dir ->
+                        dir.walkTopDown().forEach { file ->
+                            if (file.isFile && (
+                                file.extension.lowercase() in listOf("mp3", "m4a", "webm", "ogg", "wav", "aac") ||
+                                file.name.contains("media", ignoreCase = true) ||
+                                file.name.contains("exoplayer", ignoreCase = true)
+                            )) {
+                                file.delete()
+                            }
+                        }
                     }
-                }
+                } catch (_: Exception) {}
             }
-        } catch (_: Exception) {}
+        } catch (_: RejectedExecutionException) {
+            // Executor already shut down during activity teardown.
+        }
     }
 
 }
