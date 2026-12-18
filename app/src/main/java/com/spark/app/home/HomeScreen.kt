@@ -19,6 +19,7 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -40,6 +41,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -71,6 +73,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLocale
@@ -184,20 +187,9 @@ fun HomeScreen(
     }
     val fraction = if (sessionTotal <= 0) 0f else (seenCount.toFloat() / sessionTotal).coerceIn(0f, 1f)
 
-    val animatedFraction by animateFloatAsState(
-        targetValue = fraction,
-        animationSpec = spring(
-            dampingRatio = Spring.DampingRatioNoBouncy,
-            stiffness = Spring.StiffnessLow
-        ),
-        label = "sessionProgress"
-    )
-
     val scrollState = rememberScrollState()
     val density = LocalDensity.current
     val collapseRangePx = remember(density) { with(density) { 88.dp.toPx() } }
-    val scrollProgress = (scrollState.value / collapseRangePx).coerceIn(0f, 1f)
-    val dividerAlpha = (scrollProgress * 2.4f).coerceIn(0f, 1f) * 0.8f
 
     Box(
         modifier = modifier
@@ -235,7 +227,8 @@ fun HomeScreen(
             HomeHeader(
                 savedCount = savedCount,
                 offline = offline,
-                collapseProgress = scrollProgress,
+                scrollState = scrollState,
+                collapseRangePx = collapseRangePx,
                 onRetryConnection = onRetryConnection,
                 onOpenMe = onOpenMe,
                 onOpenSaved = onOpenSaved,
@@ -246,7 +239,11 @@ fun HomeScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(1.dp)
-                    .background(SparkPalette.Line.copy(alpha = dividerAlpha))
+                    .drawBehind {
+                        val progress = (scrollState.value / collapseRangePx).coerceIn(0f, 1f)
+                        val alpha = (progress * 2.4f).coerceIn(0f, 1f) * 0.8f
+                        drawRect(color = SparkPalette.Line.copy(alpha = alpha))
+                    }
             )
 
             Column(
@@ -266,11 +263,12 @@ fun HomeScreen(
                         else -> SparkPalette.Teal
                     },
                     modifier = Modifier.graphicsLayer {
-                        alpha = 1f - scrollProgress * 0.72f
-                        val scale = 1f - scrollProgress * 0.04f
+                        val progress = (scrollState.value / collapseRangePx).coerceIn(0f, 1f)
+                        alpha = 1f - progress * 0.72f
+                        val scale = 1f - progress * 0.04f
                         scaleX = scale
                         scaleY = scale
-                        translationY = -scrollProgress * 12f
+                        translationY = -progress * 12f
                     }
                 )
 
@@ -309,7 +307,7 @@ fun HomeScreen(
                     Spacer(Modifier.height(SparkSpacing.rowGap))
                     PickCard(
                         card = nextCard,
-                        fraction = animatedFraction,
+                        fraction = fraction,
                         seenCount = seenCount,
                         total = sessionTotal,
                         minuteLimit = minuteLimit,
@@ -327,51 +325,12 @@ fun HomeScreen(
                 }
 
                 if (deckSize != null && deckErrorMessage == null) {
-                    if (reviewCards.size > 1) {
-                        val pagerState = rememberPagerState(pageCount = { reviewCards.size })
-                        val currentPageLabel = (pagerState.currentPage + 1).toString().padStart(2, '0')
-                        val totalPagesLabel = reviewCards.size.toString().padStart(2, '0')
-                        Spacer(Modifier.height(SparkSpacing.sectionGap))
-                        SectionHead(
-                            title = "Saved review",
-                            action = "$currentPageLabel / $totalPagesLabel",
-                            actionStyle = SparkType.compactMeta.tabular(),
-                            onAction = null
-                        )
-                        Spacer(Modifier.height(SparkSpacing.rowGap))
-                        HorizontalPager(
-                            state = pagerState,
-                            pageSpacing = 12.dp,
-                            modifier = Modifier.fillMaxWidth()
-                        ) { page ->
-                            val quote = reviewCards[page]
-                            QuoteCard(
-                                card = quote,
-                                onClick = { onOpenReviewCard(quote) }
-                            )
-                        }
-                    } else {
-                        val singleQuote = reviewCards.firstOrNull() ?: dailyQuote
-                        if (singleQuote != null) {
-                            Spacer(Modifier.height(SparkSpacing.sectionGap))
-                            SectionHead(
-                                title = "Saved review",
-                                action = "Saved library →",
-                                onAction = onOpenSaved
-                            )
-                            Spacer(Modifier.height(SparkSpacing.rowGap))
-                            QuoteCard(
-                                card = singleQuote,
-                                onClick = {
-                                    if (reviewCards.isNotEmpty()) {
-                                        onOpenReviewCard(singleQuote)
-                                    } else {
-                                        onOpenSaved()
-                                    }
-                                }
-                            )
-                        }
-                    }
+                    SavedReviewSection(
+                        reviewCards = reviewCards,
+                        dailyQuote = dailyQuote,
+                        onOpenReviewCard = onOpenReviewCard,
+                        onOpenSaved = onOpenSaved
+                    )
                 }
 
                 // Bottom clearance so content scrolls comfortably above the floating glass nav bar
@@ -400,22 +359,27 @@ fun HomeScreen(
 private fun HomeHeader(
     savedCount: Int,
     offline: Boolean,
-    collapseProgress: Float,
+    scrollState: ScrollState,
+    collapseRangePx: Float,
     onRetryConnection: () -> Unit,
     onOpenMe: () -> Unit,
     onOpenSaved: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val haptics = rememberSparkHaptics()
-    val topPad = (6f - 4f * collapseProgress).dp
-    val bottomPad = (8f - 4f * collapseProgress).dp
-    val logoScale = 1f - collapseProgress * 0.06f
-    val logoAlpha = 1f - collapseProgress * 0.14f
 
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .padding(top = topPad, bottom = bottomPad),
+            .layout { measurable, constraints ->
+                val progress = (scrollState.value / collapseRangePx).coerceIn(0f, 1f)
+                val top = (6f - 4f * progress).dp.roundToPx()
+                val bottom = (8f - 4f * progress).dp.roundToPx()
+                val placeable = measurable.measure(constraints)
+                layout(placeable.width, placeable.height + top + bottom) {
+                    placeable.place(0, top)
+                }
+            },
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween
     ) {
@@ -426,9 +390,11 @@ private fun HomeHeader(
             modifier = Modifier
                 .height(21.dp)
                 .graphicsLayer {
-                    scaleX = logoScale
-                    scaleY = logoScale
-                    alpha = logoAlpha
+                    val progress = (scrollState.value / collapseRangePx).coerceIn(0f, 1f)
+                    val scale = 1f - progress * 0.06f
+                    scaleX = scale
+                    scaleY = scale
+                    alpha = 1f - progress * 0.14f
                 }
         )
 
@@ -630,6 +596,15 @@ private fun PickCard(
     val isPressed by cardInteraction.collectIsPressedAsState()
     val atmosphere = remember(card.type) { card.type.atmosphere() }
 
+    val animatedFraction by animateFloatAsState(
+        targetValue = fraction,
+        animationSpec = spring(
+            dampingRatio = Spring.DampingRatioNoBouncy,
+            stiffness = Spring.StiffnessLow
+        ),
+        label = "sessionProgress"
+    )
+
     val cardScale by animateFloatAsState(
         targetValue = if (isPressed) 0.975f else 1f,
         animationSpec = SparkMotion.snappySpring,
@@ -796,14 +771,14 @@ private fun PickCard(
                                 contentDescription = "Reading session progress"
                                 stateDescription = "$seenCount of $total cards read"
                                 progressBarRangeInfo = ProgressBarRangeInfo(
-                                    current = fraction.coerceIn(0f, 1f),
+                                    current = animatedFraction.coerceIn(0f, 1f),
                                     range = 0f..1f
                                 )
                             }
                     ) {
                         Box(
                             modifier = Modifier
-                                .fillMaxWidth(fraction.coerceIn(0f, 1f))
+                                .fillMaxWidth(animatedFraction.coerceIn(0f, 1f))
                                 .fillMaxHeight()
                                 .clip(SparkShapes.pill)
                                 .background(SparkPalette.Amber)
@@ -925,6 +900,68 @@ private fun PickCard(
             }
         }
     }
+}
+
+@Composable
+private fun SavedReviewSection(
+    reviewCards: List<Card>,
+    dailyQuote: Card?,
+    onOpenReviewCard: (Card) -> Unit,
+    onOpenSaved: () -> Unit
+) {
+    if (reviewCards.size > 1) {
+        val pagerState = rememberPagerState(pageCount = { reviewCards.size })
+        Spacer(Modifier.height(SparkSpacing.sectionGap))
+        ReviewSectionHeader(pagerState = pagerState, total = reviewCards.size)
+        Spacer(Modifier.height(SparkSpacing.rowGap))
+        HorizontalPager(
+            state = pagerState,
+            pageSpacing = 12.dp,
+            modifier = Modifier.fillMaxWidth()
+        ) { page ->
+            val quote = reviewCards[page]
+            QuoteCard(
+                card = quote,
+                onClick = { onOpenReviewCard(quote) }
+            )
+        }
+    } else {
+        val singleQuote = reviewCards.firstOrNull() ?: dailyQuote
+        if (singleQuote != null) {
+            Spacer(Modifier.height(SparkSpacing.sectionGap))
+            SectionHead(
+                title = "Saved review",
+                action = "Saved library →",
+                onAction = onOpenSaved
+            )
+            Spacer(Modifier.height(SparkSpacing.rowGap))
+            QuoteCard(
+                card = singleQuote,
+                onClick = {
+                    if (reviewCards.isNotEmpty()) {
+                        onOpenReviewCard(singleQuote)
+                    } else {
+                        onOpenSaved()
+                    }
+                }
+            )
+        }
+    }
+}
+
+@Composable
+private fun ReviewSectionHeader(
+    pagerState: PagerState,
+    total: Int
+) {
+    val currentPageLabel = (pagerState.currentPage + 1).toString().padStart(2, '0')
+    val totalPagesLabel = total.toString().padStart(2, '0')
+    SectionHead(
+        title = "Saved review",
+        action = "$currentPageLabel / $totalPagesLabel",
+        actionStyle = SparkType.compactMeta.tabular(),
+        onAction = null
+    )
 }
 
 @Composable

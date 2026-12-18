@@ -25,6 +25,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.pager.PagerDefaults
+import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.pager.VerticalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material3.Surface
@@ -40,6 +41,7 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -205,39 +207,45 @@ fun FeedScreen(
                 label = "feedChromeAlpha"
             )
 
-            // Reset Zen Mode and stop speech as soon as page changes.
-            LaunchedEffect(pagerState.currentPage) {
-                tts.stop()
-                if (zenMode) {
-                    zenMode = false
-                    onZenModeChange(false)
-                }
-                if (pagerState.currentPage > 0) {
-                    hasSwipedFirstCard = true
+            // Reset Zen Mode and stop speech as soon as page changes. Observed in a
+            // coroutine (snapshotFlow) so page changes never recompose FeedScreen.
+            LaunchedEffect(pagerState) {
+                snapshotFlow { pagerState.currentPage }.collect { page ->
+                    tts.stop()
+                    if (zenMode) {
+                        zenMode = false
+                        onZenModeChange(false)
+                    }
+                    if (page > 0) {
+                        hasSwipedFirstCard = true
+                    }
                 }
             }
 
             // Record dwell, seen events, and settle haptics on settledPage (never mid-fling).
-            LaunchedEffect(pagerState.settledPage, sessionCards.size) {
-                val page = pagerState.settledPage
-                if (page != previousSettledPage) {
-                    sparkHaptics.tick()
-                    previousSettledPage = page
+            LaunchedEffect(pagerState, sessionCards.size) {
+                snapshotFlow { pagerState.settledPage }.collect { page ->
+                    if (page != previousSettledPage) {
+                        sparkHaptics.tick()
+                        previousSettledPage = page
+                    }
+                    if (page > 0) {
+                        hasSwipedFirstCard = true
+                    }
+                    state.onPageSettled(page)
+                    val card = sessionCards.getOrNull(page)
+                    if (card != null) {
+                        val previous = lastShown
+                        if (previous != null && previous.cardId != card.id) {
+                            val dwellMs = (SystemClock.elapsedRealtime() - previous.atMs).coerceAtMost(MAX_DWELL_MS)
+                            if (dwellMs >= MIN_DWELL_MS) sync.record(StateEvents.dwell(previous.cardId, dwellMs))
+                        }
+                        if (seenRecordedIds.add(card.id)) {
+                            sync.record(StateEvents.seen(card.id))
+                        }
+                        lastShown = LastShown(card.id, SystemClock.elapsedRealtime())
+                    }
                 }
-                if (page > 0) {
-                    hasSwipedFirstCard = true
-                }
-                state.onPageSettled(page)
-                val card = sessionCards.getOrNull(page) ?: return@LaunchedEffect
-                val previous = lastShown
-                if (previous != null && previous.cardId != card.id) {
-                    val dwellMs = (SystemClock.elapsedRealtime() - previous.atMs).coerceAtMost(MAX_DWELL_MS)
-                    if (dwellMs >= MIN_DWELL_MS) sync.record(StateEvents.dwell(previous.cardId, dwellMs))
-                }
-                if (seenRecordedIds.add(card.id)) {
-                    sync.record(StateEvents.seen(card.id))
-                }
-                lastShown = LastShown(card.id, SystemClock.elapsedRealtime())
             }
 
             // Detect upward swipe/fling past the final card to finish cleanly into DoneScreen.
@@ -306,18 +314,6 @@ fun FeedScreen(
                 )
             )
 
-            val remainingMin = if (minuteLimit > 0) {
-                val remainingMs = (minuteLimit * 60_000L - elapsedMs).coerceAtLeast(0L)
-                ((remainingMs + 59_999L) / 60_000L).toInt().coerceAtLeast(1)
-            } else {
-                0
-            }
-            val sessionPillText = if (minuteLimit > 0) {
-                "${pagerState.currentPage + 1} / ${sessionCards.size} · ${remainingMin}m left"
-            } else {
-                "${pagerState.currentPage + 1} / ${sessionCards.size}"
-            }
-
             Column(
                 modifier = Modifier
                     .fillMaxSize()
@@ -333,9 +329,9 @@ fun FeedScreen(
                         .padding(horizontal = 16.dp, vertical = 8.dp)
                         .graphicsLayer { alpha = chromeAlpha }
                 ) {
-                    TopSegmentedProgressBar(
-                        total = sessionCards.size,
-                        filled = pagerState.currentPage + 1
+                    SessionProgressBar(
+                        pagerState = pagerState,
+                        total = sessionCards.size
                     )
 
                     Spacer(Modifier.height(8.dp))
@@ -350,18 +346,12 @@ fun FeedScreen(
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                             modifier = Modifier.weight(1f)
                         ) {
-                            Surface(
-                                shape = SparkShapes.pill,
-                                color = SparkPalette.Raise1,
-                                border = BorderStroke(1.dp, SparkPalette.Line.copy(alpha = 0.6f))
-                            ) {
-                                Text(
-                                    text = sessionPillText,
-                                    style = SparkType.compactMeta.tabular(),
-                                    color = SparkPalette.OnPageDim,
-                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
-                                )
-                            }
+                            SessionPill(
+                                pagerState = pagerState,
+                                total = sessionCards.size,
+                                minuteLimit = minuteLimit,
+                                elapsedMs = { elapsedMs }
+                            )
 
                             AnimatedVisibility(
                                 visible = !openingLabel.isNullOrBlank(),
@@ -469,30 +459,15 @@ fun FeedScreen(
                     }
 
                     // Subtle first-card swipe hint that fades out once card 1 is swiped
-                    androidx.compose.animation.AnimatedVisibility(
-                        visible = !hasSwipedFirstCard &&
-                            pagerState.currentPage == 0 &&
-                            !zenMode &&
-                            sessionCards.size > 1,
-                        enter = fadeIn(tween(SparkMotion.FadeInMs)),
-                        exit = fadeOut(tween(SparkMotion.FadeOutMs)),
+                    FirstCardSwipeHint(
+                        pagerState = pagerState,
+                        hasSwipedFirstCard = hasSwipedFirstCard,
+                        zenMode = zenMode,
+                        sessionSize = sessionCards.size,
                         modifier = Modifier
                             .align(Alignment.BottomCenter)
                             .padding(bottom = 12.dp)
-                    ) {
-                        Surface(
-                            shape = SparkShapes.pill,
-                            color = SparkPalette.Ink.copy(alpha = 0.72f),
-                            border = BorderStroke(1.dp, SparkPalette.Line.copy(alpha = 0.45f))
-                        ) {
-                            Text(
-                                text = "↑ Swipe up for next",
-                                style = SparkType.compactMeta,
-                                color = SparkPalette.Muted,
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp)
-                            )
-                        }
-                    }
+                    )
                 }
             }
         }
@@ -503,4 +478,85 @@ private fun recordCurrentDwell(lastShown: LastShown?, sync: InteractionSync) {
     if (lastShown == null) return
     val dwellMs = (SystemClock.elapsedRealtime() - lastShown.atMs).coerceAtMost(MAX_DWELL_MS)
     if (dwellMs >= MIN_DWELL_MS) sync.record(StateEvents.dwell(lastShown.cardId, dwellMs))
+}
+
+/**
+ * Reads [PagerState.currentPage] in its own small composable so page swipes only
+ * recompose the progress bar instead of the whole feed screen and pager pages.
+ */
+@Composable
+private fun SessionProgressBar(
+    pagerState: PagerState,
+    total: Int,
+    modifier: Modifier = Modifier
+) {
+    TopSegmentedProgressBar(
+        total = total,
+        filled = pagerState.currentPage + 1,
+        modifier = modifier
+    )
+}
+
+@Composable
+private fun SessionPill(
+    pagerState: PagerState,
+    total: Int,
+    minuteLimit: Int,
+    elapsedMs: () -> Long
+) {
+    val remainingMin = if (minuteLimit > 0) {
+        val remainingMs = (minuteLimit * 60_000L - elapsedMs()).coerceAtLeast(0L)
+        ((remainingMs + 59_999L) / 60_000L).toInt().coerceAtLeast(1)
+    } else {
+        0
+    }
+    val sessionPillText = if (minuteLimit > 0) {
+        "${pagerState.currentPage + 1} / $total · ${remainingMin}m left"
+    } else {
+        "${pagerState.currentPage + 1} / $total"
+    }
+    Surface(
+        shape = SparkShapes.pill,
+        color = SparkPalette.Raise1,
+        border = BorderStroke(1.dp, SparkPalette.Line.copy(alpha = 0.6f))
+    ) {
+        Text(
+            text = sessionPillText,
+            style = SparkType.compactMeta.tabular(),
+            color = SparkPalette.OnPageDim,
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+        )
+    }
+}
+
+@Composable
+private fun FirstCardSwipeHint(
+    pagerState: PagerState,
+    hasSwipedFirstCard: Boolean,
+    zenMode: Boolean,
+    sessionSize: Int,
+    modifier: Modifier = Modifier
+) {
+    AnimatedVisibility(
+        visible = !hasSwipedFirstCard &&
+            pagerState.currentPage == 0 &&
+            !zenMode &&
+            sessionSize > 1,
+        enter = fadeIn(tween(SparkMotion.FadeInMs)),
+        exit = fadeOut(tween(SparkMotion.FadeOutMs)),
+        modifier = modifier
+    ) {
+        Surface(
+            shape = SparkShapes.pill,
+            color = SparkPalette.Ink.copy(alpha = 0.72f),
+            border = BorderStroke(1.dp, SparkPalette.Line.copy(alpha = 0.45f))
+        ) {
+            Text(
+                text = "↑ Swipe up for next",
+                style = SparkType.compactMeta,
+                color = SparkPalette.Muted,
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp)
+            )
+        }
+    }
 }
