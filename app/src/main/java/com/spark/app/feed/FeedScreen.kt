@@ -96,7 +96,8 @@ fun FeedScreen(
     onReadDeckAgain: () -> Unit = {},
     hasMore: Boolean = false,
     onZenModeChange: (Boolean) -> Unit = {},
-    bottomNavClearance: Dp = 84.dp
+    bottomNavClearance: Dp = 84.dp,
+    isActive: Boolean = true
 ) {
     val sparkHaptics = rememberSparkHaptics()
 
@@ -124,9 +125,9 @@ fun FeedScreen(
     }
     var lastShown by remember(startedAtElapsedMs) { mutableStateOf<LastShown?>(null) }
 
-    // Enforce finite minuteLimit while the session is active.
-    LaunchedEffect(startedAtElapsedMs, minuteLimit, state.done) {
-        if (state.done) return@LaunchedEffect
+    // Enforce finite minuteLimit while the session is active and visible.
+    LaunchedEffect(startedAtElapsedMs, minuteLimit, state.done, isActive) {
+        if (state.done || !isActive) return@LaunchedEffect
         while (!state.done) {
             val nowElapsed = (SystemClock.elapsedRealtime() - startedAtElapsedMs).coerceAtLeast(0L)
             elapsedMs = nowElapsed
@@ -199,7 +200,7 @@ fun FeedScreen(
             var zenMode by remember(startedAtElapsedMs) { mutableStateOf(false) }
             var hasSwipedFirstCard by remember(startedAtElapsedMs) { mutableStateOf(false) }
 
-            val chromeAlpha by animateFloatAsState(
+            val chromeAlphaState = animateFloatAsState(
                 targetValue = if (zenMode) 0f else 1f,
                 animationSpec = tween(
                     durationMillis = if (zenMode) SparkMotion.FadeOutMs else SparkMotion.FadeInMs
@@ -327,7 +328,7 @@ fun FeedScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 16.dp, vertical = 8.dp)
-                        .graphicsLayer { alpha = chromeAlpha }
+                        .graphicsLayer { alpha = chromeAlphaState.value }
                 ) {
                     SessionProgressBar(
                         pagerState = pagerState,

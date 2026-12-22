@@ -178,6 +178,7 @@ data class BookDto(
     @SerialName("hasAudio") val hasAudio: Boolean = false,
     @SerialName("chapterCount") val chapterCount: Int = 0,
     @SerialName("isEditorsChoice") val isEditorsChoice: Boolean = false,
+    @SerialName("isPublicDomain") val isPublicDomain: Boolean? = null,
     @SerialName("category") val category: String? = null,
     @SerialName("chapters") val chapters: List<BookChapterDto> = emptyList()
 )

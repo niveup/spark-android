@@ -50,6 +50,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
@@ -82,6 +83,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.painterResource
@@ -648,11 +650,13 @@ private fun SavedSegmentedFilterBar(
     val haptics = rememberSparkHaptics()
     var rowWidthPx by remember { mutableIntStateOf(0) }
     val stepPx = rowWidthPx / 3f
-    val pillX by animateFloatAsState(
+    val pillXState = animateFloatAsState(
         targetValue = stepPx * selectedIndex,
         animationSpec = SparkMotion.snappySpring,
         label = "segmentPillX"
     )
+    val activeTextColor = SparkPalette.OnPage
+    val inactiveTextColor = SparkPalette.OnPageDim
 
     Box(
         modifier = Modifier
@@ -670,7 +674,7 @@ private fun SavedSegmentedFilterBar(
                     val corner = pillH / 2f
                     drawRoundRect(
                         color = SparkPalette.Forest,
-                        topLeft = Offset(pillX + pad, pad),
+                        topLeft = Offset(pillXState.value + pad, pad),
                         size = Size(pillW.coerceAtLeast(0f), pillH),
                         cornerRadius = CornerRadius(corner, corner)
                     )
@@ -683,11 +687,12 @@ private fun SavedSegmentedFilterBar(
         ) {
             listOf("All", "Quotes", "Ideas").forEachIndexed { index, label ->
                 val isSelected = selectedIndex == index
-                val textColor by animateColorAsState(
-                    targetValue = if (isSelected) SparkPalette.OnPage else SparkPalette.OnPageDim,
+                val selectionProgress = animateFloatAsState(
+                    targetValue = if (isSelected) 1f else 0f,
                     animationSpec = tween(durationMillis = SparkMotion.FadeInMs),
                     label = "segmentTextColor_$index"
                 )
+                val tabStyle = remember { SparkType.meta.copy(fontSize = 13.sp, fontWeight = FontWeight.SemiBold) }
 
                 Box(
                     modifier = Modifier
@@ -713,13 +718,10 @@ private fun SavedSegmentedFilterBar(
                         .padding(horizontal = 8.dp, vertical = 10.dp),
                     contentAlignment = Alignment.Center
                 ) {
-                    Text(
+                    BasicText(
                         text = label,
-                        style = SparkType.meta.copy(
-                            fontSize = 13.sp,
-                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.SemiBold
-                        ),
-                        color = textColor,
+                        style = tabStyle,
+                        color = { lerp(inactiveTextColor, activeTextColor, selectionProgress.value.coerceIn(0f, 1f)) },
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )

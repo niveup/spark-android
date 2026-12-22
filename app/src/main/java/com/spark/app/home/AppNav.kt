@@ -3,30 +3,23 @@ package com.spark.app.home
 import android.os.Build
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.PredictiveBackHandler
-import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.animation.SharedTransitionLayout
-import androidx.compose.animation.SizeTransform
-import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutLinearInEasing
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
@@ -39,8 +32,8 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicText
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.automirrored.outlined.List
@@ -71,13 +64,18 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -117,12 +115,13 @@ import com.spark.app.ui.theme.SparkType
 import com.spark.app.ui.theme.rememberSparkHaptics
 import com.spark.app.ui.theme.sparkPress
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
-import kotlin.math.abs
 
 private enum class Tab(val label: String) {
     HOME("Home"),
@@ -191,6 +190,7 @@ fun AppNav(
     // Phase 7: Room-backed offline cache — deck/saved snapshots + pending
     // interaction events. It doubles as InteractionSync's persistent store.
     val offline = remember { OfflineCache(context.applicationContext) }
+    val booksCache = remember { BooksCache(context.applicationContext) }
     val sync = remember(api, tokens, scope) { InteractionSync(api, tokens, scope, store = offline) }
 
     val feedVm: FeedViewModel = viewModel(factory = object : ViewModelProvider.Factory {
@@ -208,7 +208,7 @@ fun AppNav(
     val booksVm: BooksViewModel = viewModel(factory = object : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: Class<T>): T {
-            return BooksViewModel(api, tokens) as T
+            return BooksViewModel(api, tokens, booksCache) as T
         }
     })
     val meVm: MeViewModel = viewModel(factory = object : ViewModelProvider.Factory {
@@ -260,6 +260,36 @@ fun AppNav(
     }
     var tab by rememberSaveable { mutableStateOf(initialTab) }
     var zenMode by remember { mutableStateOf(false) }
+    // Keep each tab warm after first visit so switching tabs never tears down or rebuilds
+    // whole screen trees, caches, or display lists mid-animation.
+    var visitedTabs by remember { mutableStateOf(setOf(tab)) }
+    var outgoingTab by remember { mutableStateOf<Tab?>(null) }
+    var tabTransitionDirection by remember { mutableIntStateOf(0) }
+    val tabTransitionProgress = remember { Animatable(1f) }
+    var tabAnimJob by remember { mutableStateOf<Job?>(null) }
+
+    fun switchTab(target: Tab) {
+        if (tab == target) return
+        val from = tab
+        visitedTabs = visitedTabs + target
+        outgoingTab = from
+        tabTransitionDirection = target.ordinal.compareTo(from.ordinal)
+        tab = target
+        tabAnimJob?.cancel()
+        tabAnimJob = scope.launch(start = CoroutineStart.UNDISPATCHED) {
+            tabTransitionProgress.snapTo(0f)
+            tabTransitionProgress.animateTo(
+                targetValue = 1f,
+                animationSpec = spring(
+                    dampingRatio = 0.94f,
+                    stiffness = 560f,
+                    visibilityThreshold = 0.001f
+                )
+            )
+            // Keep outgoingTab reference to avoid a trailing AppNav recomposition;
+            // graphicsLayer already hides and moves it off-screen when progress reaches 1f.
+        }
+    }
 
     fun navigateToTab(target: Tab) {
         if (tab != target) {
@@ -275,7 +305,7 @@ fun AppNav(
                     tabBackStack.add(target)
                 }
             }
-            tab = target
+            switchTab(target)
         }
     }
 
@@ -285,11 +315,11 @@ fun AppNav(
     BackHandler(enabled = (tab != Tab.HOME || tabBackStack.size > 1) && !showSavedSheet) {
         if (tabBackStack.size > 1) {
             tabBackStack.removeAt(tabBackStack.lastIndex)
-            tab = tabBackStack.last()
+            switchTab(tabBackStack.last())
         } else {
             tabBackStack.clear()
             tabBackStack.add(Tab.HOME)
-            tab = Tab.HOME
+            switchTab(Tab.HOME)
         }
     }
 
@@ -362,6 +392,7 @@ fun AppNav(
     }
 
     var previousTab by remember { mutableStateOf(tab) }
+    var reelsTimerActive by remember { mutableStateOf(tab == Tab.REELS) }
     LaunchedEffect(tab) {
         if (tab != Tab.REELS) {
             zenMode = false
@@ -373,13 +404,18 @@ fun AppNav(
             tts.stop()
             sync.flush() // leaving Reels is a natural checkpoint for seen/dwell events
             shouldRefreshReels = true
-        } else if (enteredReels && shouldRefreshReels) {
+        }
+        if (enteredReels && shouldRefreshReels && suppressNextReelsRefresh) {
             shouldRefreshReels = false
-            if (suppressNextReelsRefresh) {
-                suppressNextReelsRefresh = false
-            } else {
-                refreshReelsFeed()
-            }
+            suppressNextReelsRefresh = false
+        }
+        // Delay toggling FeedScreen's active flag until the transition settles so entering
+        // or leaving Reels never forces a Frame-1 recomposition of the pager screen.
+        delay(220)
+        reelsTimerActive = (tab == Tab.REELS)
+        if (enteredReels && shouldRefreshReels) {
+            shouldRefreshReels = false
+            refreshReelsFeed()
         }
     }
 
@@ -416,6 +452,8 @@ fun AppNav(
     }
 
     val tabStateHolder = rememberSaveableStateHolder()
+    val tabEnterOffsetPx = with(density) { 18.dp.toPx() }
+    val tabExitOffsetPx = with(density) { 14.dp.toPx() }
 
     SharedTransitionLayout(modifier = Modifier.fillMaxSize()) {
         Box(modifier = Modifier.fillMaxSize()) {
@@ -423,42 +461,49 @@ fun AppNav(
                 modifier = Modifier.fillMaxSize(),
                 color = SparkPalette.Page
             ) {
-                AnimatedContent(
-                    targetState = tab,
-                    contentKey = { it.name },
-                    transitionSpec = {
-                        val direction = targetState.ordinal.compareTo(initialState.ordinal)
-                        val enterOffsetPx = with(density) { 20.dp.roundToPx() }
-                        val exitOffsetPx = with(density) { 16.dp.roundToPx() }
-                        val transform = when {
-                            direction > 0 -> {
-                                (slideInHorizontally(
-                                    animationSpec = tween(durationMillis = 190, easing = FastOutSlowInEasing),
-                                    initialOffsetX = { enterOffsetPx }
-                                ) + fadeIn(tween(durationMillis = 190))) togetherWith
-                                    (slideOutHorizontally(
-                                        animationSpec = tween(durationMillis = 130, easing = FastOutSlowInEasing),
-                                        targetOffsetX = { -exitOffsetPx }
-                                    ) + fadeOut(tween(durationMillis = 130)))
-                            }
-                            direction < 0 -> {
-                                (slideInHorizontally(
-                                    animationSpec = tween(durationMillis = 190, easing = FastOutSlowInEasing),
-                                    initialOffsetX = { -enterOffsetPx }
-                                ) + fadeIn(tween(durationMillis = 190))) togetherWith
-                                    (slideOutHorizontally(
-                                        animationSpec = tween(durationMillis = 130, easing = FastOutSlowInEasing),
-                                        targetOffsetX = { exitOffsetPx }
-                                    ) + fadeOut(tween(durationMillis = 130)))
-                            }
-                            else -> fadeIn(tween(durationMillis = 190)) togetherWith fadeOut(tween(durationMillis = 130))
-                        }
-                        transform.using(SizeTransform(clip = false))
-                    },
-                    label = "tabContent"
-                ) { activeTab ->
-                    tabStateHolder.SaveableStateProvider(activeTab.name) {
-                        when (activeTab) {
+                Box(modifier = Modifier.fillMaxSize()) {
+                    Tab.entries.forEach { activeTab ->
+                        if (activeTab in visitedTabs) {
+                            key(activeTab.name) {
+                                val isCurrentTab = tab == activeTab
+                                val isOutgoingTab = outgoingTab == activeTab
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .zIndex(
+                                            when {
+                                                isCurrentTab -> 2f
+                                                isOutgoingTab -> 1f
+                                                else -> 0f
+                                            }
+                                        )
+                                        .graphicsLayer {
+                                            val p = tabTransitionProgress.value
+                                            when {
+                                                isCurrentTab -> {
+                                                    val inv = 1f - p
+                                                    alpha = (p * 1.35f).coerceIn(0f, 1f)
+                                                    translationX = tabTransitionDirection * tabEnterOffsetPx * inv
+                                                }
+                                                isOutgoingTab && p < 0.999f -> {
+                                                    alpha = (1f - p * 1.25f).coerceIn(0f, 1f)
+                                                    translationX = -tabTransitionDirection * tabExitOffsetPx * p
+                                                }
+                                                else -> {
+                                                    // Keep RenderNode attached & display list hot in HWUI:
+                                                    // alpha=0 skips GPU rasterization; off-screen translationX
+                                                    // ensures zero touch interception.
+                                                    alpha = 0f
+                                                    translationX = size.width * 2f
+                                                }
+                                            }
+                                        }
+                                        .then(
+                                            if (isCurrentTab) Modifier else Modifier.clearAndSetSemantics {}
+                                        )
+                                ) {
+                                    tabStateHolder.SaveableStateProvider(activeTab.name) {
+                                        when (activeTab) {
                             Tab.HOME -> {
                                 val feed by feedVm.state.collectAsStateWithLifecycle()
                                 val saved by savedVm.state.collectAsStateWithLifecycle()
@@ -522,6 +567,7 @@ fun AppNav(
                                         )
                                     },
                                     bottomClearance = if (activeTab != Tab.REELS && hasAudio) 180.dp else 100.dp,
+                                    isActive = tab == Tab.HOME,
                                     onOpenReels = { navigateToTab(Tab.REELS) },
                                     onOpenSaved = { showSavedSheet = true },
                                     onOpenMe = { navigateToTab(Tab.ME) }
@@ -593,7 +639,8 @@ fun AppNav(
                                             },
                                             onCloseApp = onCloseApp,
                                             onZenModeChange = { zenMode = it },
-                                            bottomNavClearance = if (zenMode) 16.dp else 84.dp
+                                            bottomNavClearance = if (zenMode) 16.dp else 84.dp,
+                                            isActive = reelsTimerActive
                                         )
                                     }
                                 }
@@ -603,6 +650,7 @@ fun AppNav(
                                 BooksScreen(
                                     state = booksState,
                                     onRetry = { booksVm.load(force = true) },
+                                    onDismissRefreshError = { booksVm.dismissRefreshError() },
                                     offline = isOffline,
                                     onRetryConnection = {
                                         onRetryConnection()
@@ -667,6 +715,10 @@ fun AppNav(
                             }
                         }
                     }
+                                }
+                            }
+                        }
+                    }
                 }
             }
 
@@ -680,14 +732,18 @@ fun AppNav(
             ) {
                 AnimatedVisibility(
                     visible = tab != Tab.REELS && hasAudio && !showAudioPlayer && !hideBottomChrome,
-                    enter = slideInVertically(initialOffsetY = { it / 2 }) + fadeIn(tween(SparkMotion.FadeInMs)),
-                    exit = slideOutVertically(targetOffsetY = { it / 2 }) + fadeOut(tween(SparkMotion.FadeOutMs))
+                    enter = slideInVertically(
+                        initialOffsetY = { it / 2 },
+                        animationSpec = spring(dampingRatio = 0.88f, stiffness = 460f)
+                    ) + fadeIn(tween(SparkMotion.FadeInMs)),
+                    exit = slideOutVertically(
+                        targetOffsetY = { it / 2 },
+                        animationSpec = tween(durationMillis = 140, easing = FastOutLinearInEasing)
+                    ) + fadeOut(tween(120))
                 ) {
                     MiniAudioPlayer(
                         player = player,
                         onOpen = { showAudioPlayer = true },
-                        sharedTransitionScope = this@SharedTransitionLayout,
-                        animatedVisibilityScope = this@AnimatedVisibility,
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(horizontal = 16.dp, vertical = 6.dp)
@@ -814,15 +870,19 @@ fun AppNav(
             }
             AnimatedVisibility(
                 visible = showAudioPlayer && hasAudio,
-                enter = fadeIn(tween(SparkMotion.FadeInMs)),
-                exit = fadeOut(tween(SparkMotion.FadeOutMs)),
+                enter = slideInVertically(
+                    initialOffsetY = { it },
+                    animationSpec = spring(dampingRatio = 0.90f, stiffness = 430f)
+                ) + fadeIn(tween(durationMillis = 180, easing = FastOutSlowInEasing)),
+                exit = slideOutVertically(
+                    targetOffsetY = { it },
+                    animationSpec = tween(durationMillis = 220, easing = FastOutLinearInEasing)
+                ) + fadeOut(tween(durationMillis = 170, easing = FastOutLinearInEasing)),
                 modifier = Modifier.zIndex(90f)
             ) {
                 AudioPlayerOverlay(
                     player = player,
-                    onDismiss = { showAudioPlayer = false },
-                    sharedTransitionScope = this@SharedTransitionLayout,
-                    animatedVisibilityScope = this@AnimatedVisibility
+                    onDismiss = { showAudioPlayer = false }
                 )
             }
         }
@@ -830,8 +890,8 @@ fun AppNav(
 }
 
 /**
- * Floating bottom navigation bar with a comet-stretching sliding capsule,
- * tactile press squish, and gentle active icon lift.
+ * Floating bottom navigation bar with a liquid dual-edge sliding capsule,
+ * draw-phase icon crossfade/lift, and zero recomposition during transitions.
  */
 @Composable
 private fun SparkBottomBar(
@@ -839,30 +899,37 @@ private fun SparkBottomBar(
     onTabSelected: (Tab) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val density = LocalDensity.current
     val selectedIndex = Tab.entries.indexOf(selectedTab).coerceAtLeast(0)
-    val capsuleIndex = remember { Animatable(selectedIndex.toFloat()) }
-    val capsuleStretch = remember { Animatable(1f) }
+    val capsuleStart = remember { Animatable(selectedIndex.toFloat()) }
+    val capsuleEnd = remember { Animatable((selectedIndex + 1).toFloat()) }
 
     LaunchedEffect(selectedIndex) {
-        val distance = abs(selectedIndex.toFloat() - capsuleIndex.value)
-        if (distance > 0.01f) {
-            launch {
-                capsuleStretch.animateTo(
-                    targetValue = (1f + distance * 0.24f).coerceAtMost(1.42f),
-                    animationSpec = tween(durationMillis = 90, easing = FastOutSlowInEasing)
-                )
-                capsuleStretch.animateTo(
-                    targetValue = 1f,
-                    animationSpec = SparkMotion.bouncyMicro
-                )
-            }
-        }
-        capsuleIndex.animateTo(
-            targetValue = selectedIndex.toFloat(),
-            animationSpec = SparkMotion.spatialEnter
+        val targetStart = selectedIndex.toFloat()
+        val targetEnd = targetStart + 1f
+        val movingRight = targetStart > capsuleStart.value
+        val leadingSpec = spring<Float>(
+            dampingRatio = 0.78f,
+            stiffness = 620f,
+            visibilityThreshold = 0.001f
         )
+        val trailingSpec = spring<Float>(
+            dampingRatio = 0.86f,
+            stiffness = 380f,
+            visibilityThreshold = 0.001f
+        )
+        if (movingRight) {
+            launch { capsuleEnd.animateTo(targetEnd, leadingSpec) }
+            launch { capsuleStart.animateTo(targetStart, trailingSpec) }
+        } else {
+            launch { capsuleStart.animateTo(targetStart, leadingSpec) }
+            launch { capsuleEnd.animateTo(targetEnd, trailingSpec) }
+        }
     }
+
+    val topLineColor = SparkPalette.Line
+    val pillFillColor = SparkPalette.Raise4
+    val pillBorderColor = SparkPalette.Amber.copy(alpha = 0.24f)
+    val pillHighlightColor = SparkPalette.OnPage.copy(alpha = 0.08f)
 
     Surface(
         modifier = modifier.fillMaxWidth(),
@@ -873,7 +940,7 @@ private fun SparkBottomBar(
                 .fillMaxWidth()
                 .drawBehind {
                     drawLine(
-                        color = SparkPalette.Line,
+                        color = topLineColor,
                         start = Offset(0f, 0f),
                         end = Offset(size.width, 0f),
                         strokeWidth = 1.dp.toPx()
@@ -881,48 +948,55 @@ private fun SparkBottomBar(
                 }
                 .navigationBarsPadding()
         ) {
-            BoxWithConstraints(
+            Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .heightIn(min = 64.dp)
                     .padding(horizontal = 6.dp, vertical = 4.dp)
-            ) {
-                val tabWidth = maxWidth / Tab.entries.size
-                val tabWidthPx = with(density) { tabWidth.toPx() }
+                    .drawBehind {
+                        // Liquid dual-edge pill rendered in a single draw call with true circular corners.
+                        val tabWidthPx = size.width / Tab.entries.size
+                        val insetX = 4.dp.toPx()
+                        val pillHeight = 52.dp.toPx().coerceAtMost(size.height)
+                        val top = (size.height - pillHeight) * 0.5f
+                        val left = capsuleStart.value * tabWidthPx + insetX
+                        val right = capsuleEnd.value * tabWidthPx - insetX
+                        val width = (right - left).coerceAtLeast(pillHeight)
+                        val cornerRadius = CornerRadius(18.dp.toPx(), 18.dp.toPx())
+                        val topLeft = Offset(left, top)
+                        val pillSize = Size(width, pillHeight)
 
-                // Comet-stretching sliding capsule behind active tab
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.CenterStart)
-                        .width(tabWidth)
-                        .height(52.dp)
-                        .graphicsLayer {
-                            translationX = capsuleIndex.value * tabWidthPx
-                            scaleX = capsuleStretch.value
+                        drawRoundRect(
+                            color = pillFillColor,
+                            topLeft = topLeft,
+                            size = pillSize,
+                            cornerRadius = cornerRadius
+                        )
+                        val highlightInset = 14.dp.toPx()
+                        if (width > highlightInset * 2f) {
+                            drawLine(
+                                color = pillHighlightColor,
+                                start = Offset(left + highlightInset, top + 0.8.dp.toPx()),
+                                end = Offset(right - highlightInset, top + 0.8.dp.toPx()),
+                                strokeWidth = 1.dp.toPx()
+                            )
                         }
-                        .padding(horizontal = 4.dp)
-                        .clip(RoundedCornerShape(18.dp))
-                        .background(SparkPalette.Raise4)
-                        .border(
-                            1.dp,
-                            SparkPalette.Amber.copy(alpha = 0.22f),
-                            RoundedCornerShape(18.dp)
+                        drawRoundRect(
+                            color = pillBorderColor,
+                            topLeft = topLeft,
+                            size = pillSize,
+                            cornerRadius = cornerRadius,
+                            style = Stroke(width = 1.dp.toPx())
                         )
-                )
-
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = 56.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Tab.entries.forEach { entry ->
-                        SparkBottomBarItem(
-                            entry = entry,
-                            selected = selectedTab == entry,
-                            onClick = { onTabSelected(entry) }
-                        )
-                    }
+                    },
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Tab.entries.forEach { entry ->
+                    SparkBottomBarItem(
+                        entry = entry,
+                        selected = selectedTab == entry,
+                        onClick = { onTabSelected(entry) }
+                    )
                 }
             }
         }
@@ -936,28 +1010,30 @@ private fun RowScope.SparkBottomBarItem(
     onClick: () -> Unit
 ) {
     val haptics = rememberSparkHaptics()
-    val tint by animateColorAsState(
-        targetValue = if (selected) SparkPalette.Amber else SparkPalette.OnPageDim,
-        animationSpec = tween(durationMillis = 180),
-        label = "tabTint"
-    )
-    val iconLift = animateDpAsState(
-        targetValue = if (selected) (-1.5).dp else 0.dp,
+    // Read selectionProgress ONLY inside graphicsLayer and BasicText color producer
+    // so switching tabs triggers zero recompositions on nav bar items.
+    val selectionProgress = animateFloatAsState(
+        targetValue = if (selected) 1f else 0f,
         animationSpec = spring(
-            dampingRatio = Spring.DampingRatioMediumBouncy,
-            stiffness = Spring.StiffnessMedium
+            dampingRatio = 0.82f,
+            stiffness = 560f,
+            visibilityThreshold = 0.001f
         ),
-        label = "tabIconLift"
+        label = "tabSelection"
     )
     val iconTilt = remember { Animatable(0f) }
     LaunchedEffect(selected) {
         if (selected) {
-            iconTilt.animateTo(-7f, animationSpec = tween(durationMillis = 80))
+            iconTilt.animateTo(-5.5f, animationSpec = tween(durationMillis = 70))
             iconTilt.animateTo(0f, animationSpec = SparkMotion.bouncyMicro)
         } else {
             iconTilt.snapTo(0f)
         }
     }
+
+    val labelStyle = remember { SparkType.compactMeta.copy(fontWeight = FontWeight.Medium) }
+    val activeColor = SparkPalette.Amber
+    val inactiveColor = SparkPalette.OnPageDim
 
     Column(
         modifier = Modifier
@@ -972,7 +1048,7 @@ private fun RowScope.SparkBottomBarItem(
                         onClick()
                     }
                 },
-                squishScale = 0.90f,
+                squishScale = 0.91f,
                 shape = RoundedCornerShape(18.dp),
                 glowAlpha = 0.05f,
                 role = Role.Tab
@@ -981,24 +1057,41 @@ private fun RowScope.SparkBottomBarItem(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center
     ) {
-        TabIcon(
-            entry = entry,
-            selected = selected,
-            tint = tint,
+        Box(
             modifier = Modifier
                 .size(20.dp)
                 .graphicsLayer {
-                    translationY = iconLift.value.toPx()
+                    val p = selectionProgress.value
+                    translationY = -1.5.dp.toPx() * p
+                    val scale = 1f + 0.08f * p
+                    scaleX = scale
+                    scaleY = scale
                     rotationZ = iconTilt.value
-                }
-        )
+                },
+            contentAlignment = Alignment.Center
+        ) {
+            TabIcon(
+                entry = entry,
+                selected = false,
+                tint = inactiveColor,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer { alpha = (1f - selectionProgress.value).coerceIn(0f, 1f) }
+            )
+            TabIcon(
+                entry = entry,
+                selected = true,
+                tint = activeColor,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer { alpha = selectionProgress.value.coerceIn(0f, 1f) }
+            )
+        }
         Spacer(Modifier.height(2.dp))
-        Text(
+        BasicText(
             text = entry.label,
-            style = SparkType.compactMeta.copy(
-                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium
-            ),
-            color = tint,
+            style = labelStyle,
+            color = { lerp(inactiveColor, activeColor, selectionProgress.value.coerceIn(0f, 1f)) },
             maxLines = 1,
             softWrap = false,
             overflow = TextOverflow.Ellipsis

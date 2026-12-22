@@ -13,18 +13,30 @@ const SavedQuery = z.object({
 
 // Contract: GET /items/saved — most-recently-saved first, substring search.
 export async function GET(req: Request) {
-  const authed = await requireAuth(req);
+  let authed;
+  try {
+    authed = await requireAuth(req);
+  } catch (err) {
+    console.error("GET /items/saved auth DB error:", err);
+    return fail("INTERNAL", "Saved shelf temporarily unavailable. Please retry.");
+  }
   if (!authed) return fail("UNAUTHORIZED", "Login required.");
   const url = new URL(req.url);
   const parsed = SavedQuery.safeParse(Object.fromEntries(url.searchParams));
   if (!parsed.success) return fail("VALIDATION", "Bad query params.");
   const q = parsed.data;
 
-  const states = await db.itemState.findMany({
-    where: { tokenHash: authed.tokenHash, saved: true },
-    orderBy: { updatedAt: "desc" },
-    include: { item: { include: { book: true } } },
-  });
+  let states;
+  try {
+    states = await db.itemState.findMany({
+      where: { tokenHash: authed.tokenHash, saved: true },
+      orderBy: { updatedAt: "desc" },
+      include: { item: { include: { book: true } } },
+    });
+  } catch (err) {
+    console.error("GET /items/saved DB error:", err);
+    return fail("INTERNAL", "Could not load saved items right now. Please retry.");
+  }
   let rows = states
     .filter((s) => s.item.status === "published")
     .map((s) => ({ item: s.item, state: s }));

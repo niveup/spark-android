@@ -1,6 +1,7 @@
+import { createHash } from "node:crypto";
 import { NextResponse } from "next/server";
-import { fail, ok } from "@/lib/api";
-import { requireAuth } from "@/lib/auth";
+import { fail } from "@/lib/api";
+import { rateLimited, requireAuth } from "@/lib/auth";
 import { db } from "@/lib/db";
 
 const ALLOWED_BOOK_TITLES = [
@@ -22,18 +23,49 @@ function isAllowedBook(title: string): boolean {
 
 // Contract: GET /api/mobile/v1/books — list all books with covers, chapters & audio
 export async function GET(req: Request) {
-  const authed = await requireAuth(req);
+  let authed;
+  try {
+    authed = await requireAuth(req);
+  } catch (err) {
+    console.error("GET /books auth DB error:", err);
+    return fail("INTERNAL", "Library temporarily unavailable. Please try again.");
+  }
   if (!authed) return fail("UNAUTHORIZED", "Login required.");
+  if (rateLimited(`books:${authed.tokenHash}`, 60)) {
+    return fail("RATE_LIMITED", "Too many requests. Please slow down.");
+  }
 
-  const books = await db.book.findMany({
-    orderBy: { createdAt: "asc" },
-    include: {
-      items: {
-        where: { status: "published" },
-        orderBy: { createdAt: "asc" },
+  let books;
+  try {
+    books = await db.book.findMany({
+      orderBy: { createdAt: "asc" },
+      select: {
+        id: true,
+        title: true,
+        author: true,
+        coverUrl: true,
+        audioUrl: true,
+        isPublicDomain: true,
+        isEditorsChoice: true,
+        category: true,
+        items: {
+          where: { status: "published" },
+          orderBy: { createdAt: "asc" },
+          select: {
+            id: true,
+            title: true,
+            type: true,
+            audioUrl: true,
+            durationMs: true,
+            actionLine: true,
+          },
+        },
       },
-    },
-  });
+    });
+  } catch (err) {
+    console.error("GET /books DB error:", err);
+    return fail("INTERNAL", "Could not load library right now. Please retry.");
+  }
 
   const allowedBooks = books.filter((b) => isAllowedBook(b.title));
 
@@ -42,6 +74,7 @@ export async function GET(req: Request) {
     title: b.title,
     author: b.author || "Unknown",
     coverUrl: b.coverUrl,
+    isPublicDomain: b.isPublicDomain,
     isEditorsChoice: b.isEditorsChoice ?? false,
     category: b.category ?? null,
     hasAudio: !!b.audioUrl || b.items.some((it) => !!it.audioUrl),
@@ -56,10 +89,18 @@ export async function GET(req: Request) {
     })),
   }));
 
-  const response = ok(data);
-  response.headers.set(
-    "Cache-Control",
-    "public, s-maxage=3600, stale-while-revalidate=86400"
-  );
-  return response;
+  const body = JSON.stringify({ data });
+  const etag = `W/"${createHash("sha256").update(body).digest("hex").slice(0, 16)}"`;
+  const headers = {
+    "Content-Type": "application/json; charset=utf-8",
+    // Authenticated endpoint: never mark public for shared caches.
+    "Cache-Control": "private, max-age=60, stale-while-revalidate=600",
+    ETag: etag,
+  };
+
+  if (req.headers.get("if-none-match") === etag) {
+    return new NextResponse(null, { status: 304, headers });
+  }
+
+  return new NextResponse(body, { status: 200, headers });
 }

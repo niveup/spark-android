@@ -7,6 +7,7 @@ import com.spark.app.data.remote.BookDto
 import com.spark.app.data.remote.SparkApi
 import com.spark.app.sync.TokenReader
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -14,6 +15,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.SerializationException
 import retrofit2.HttpException
 import java.io.IOException
 
@@ -26,7 +28,9 @@ sealed interface BooksUiState {
         val philosophy: List<BookDto> = emptyList(),
         val growth: List<BookDto> = emptyList(),
         val stories: List<BookDto> = emptyList(),
-        val audio: List<BookDto> = emptyList()
+        val audio: List<BookDto> = emptyList(),
+        val isRefreshing: Boolean = false,
+        val refreshError: String? = null
     ) : BooksUiState
 }
 
@@ -124,91 +128,142 @@ private val ALLOWED_BOOK_TITLES = listOf(
     "why i am an atheist"
 )
 
+private val NON_ALNUM = Regex("[^a-z0-9]")
+private val MULTI_SPACE = Regex("\\s+")
+
+private fun normalizeTitle(raw: String): String =
+    raw.lowercase().replace(NON_ALNUM, " ").replace(MULTI_SPACE, " ").trim()
+
+private val NORMALIZED_ALLOWED = ALLOWED_BOOK_TITLES.map(::normalizeTitle)
+
 private fun isAllowedBook(title: String): Boolean {
-    val norm = title.lowercase().replace(Regex("[^a-z0-9]"), " ").replace(Regex("\\s+"), " ").trim()
-    return ALLOWED_BOOK_TITLES.any { allowed ->
-        val normAllowed = allowed.lowercase().replace(Regex("[^a-z0-9]"), " ").replace(Regex("\\s+"), " ").trim()
-        norm.contains(normAllowed) || normAllowed.contains(norm)
+    val norm = normalizeTitle(title)
+    return NORMALIZED_ALLOWED.any { allowed ->
+        norm.contains(allowed) || allowed.contains(norm)
     }
 }
 
+private fun resolveApiUrl(rawUrl: String?): String? {
+    val trimmed = rawUrl?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+    return if (trimmed.startsWith("http://") || trimmed.startsWith("https://")) {
+        trimmed
+    } else {
+        "${BuildConfig.API_BASE_URL.removeSuffix("/")}/${trimmed.removePrefix("/")}"
+    }
+}
+
+private fun resolveBookUrls(books: List<BookDto>): List<BookDto> = books.map { book ->
+    book.copy(
+        coverUrl = resolveApiUrl(book.coverUrl),
+        chapters = book.chapters.map { ch ->
+            ch.copy(audioUrl = resolveApiUrl(ch.audioUrl))
+        }
+    )
+}
+
+private fun mapBooksError(err: Throwable): String = when (err) {
+    is IOException -> "Can't reach the library right now. Check your connection."
+    is HttpException -> when (err.code()) {
+        401 -> "Session expired — please sign in again."
+        429 -> "Too many requests. Wait a moment and retry."
+        in 500..599 -> "Library server is temporarily unavailable. Tap to retry."
+        else -> "Library server error (${err.code()}). Tap to retry."
+    }
+    is SerializationException -> "Received unexpected library data. Tap to retry."
+    else -> "Couldn't load books. Tap to retry."
+}
+
 /**
- * Storytel-inspired Books library viewmodel.
- * Loads curated classics and audiobooks from /api/mobile/v1/books,
- * resolves cover URLs to the local or cloud backend proxy.
+ * Curated Books library ViewModel with instant cache-first startup,
+ * stale-while-revalidate refresh, honest inline error surfacing, and pre-computed shelves.
  */
 class BooksViewModel(
     private val api: SparkApi,
-    private val tokens: TokenReader
+    private val tokens: TokenReader,
+    private val cache: BooksCache? = null,
+    private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
+    private val computeDispatcher: CoroutineDispatcher = Dispatchers.Default
 ) : ViewModel() {
 
     private val _state = MutableStateFlow<BooksUiState>(BooksUiState.Loading)
     val state: StateFlow<BooksUiState> = _state.asStateFlow()
 
     private var loadJob: Job? = null
+    private var lastSyncedAtMs: Long = 0L
+    private var cacheHydrated: Boolean = false
 
     fun load(force: Boolean = false) {
-        if (_state.value is BooksUiState.Content && !force) {
+        val current = _state.value
+        val nowMs = System.nanoTime() / 1_000_000L
+        if (!force && current is BooksUiState.Content && lastSyncedAtMs > 0L && (nowMs - lastSyncedAtMs) < STALE_MS) {
             return
         }
         if (loadJob?.isActive == true) {
             if (!force) return
             loadJob?.cancel()
         }
-        // Only show full-screen loading spinner on the very first load
-        if (_state.value !is BooksUiState.Content) {
+
+        if (current is BooksUiState.Content) {
+            if (force) {
+                _state.value = current.copy(isRefreshing = true, refreshError = null)
+            }
+        } else {
             _state.value = BooksUiState.Loading
         }
-        loadJob = viewModelScope.launch(Dispatchers.IO) {
+
+        loadJob = viewModelScope.launch(ioDispatcher) {
+            // 1. Hydrate local cache immediately on first cold load so the shelf appears in ms.
+            if (!cacheHydrated && cache != null && _state.value !is BooksUiState.Content) {
+                cacheHydrated = true
+                val cachedBooks = cache.load()
+                if (!cachedBooks.isNullOrEmpty()) {
+                    val hydrated = withContext(computeDispatcher) {
+                        categorizeBooks(resolveBookUrls(cachedBooks).filter { isAllowedBook(it.title) })
+                    }
+                    _state.value = hydrated.copy(isRefreshing = true, refreshError = null)
+                }
+            }
+
             val token = tokens.getToken()
             if (token == null) {
-                if (_state.value !is BooksUiState.Content) {
-                    _state.value = BooksUiState.Error("Not logged in — log in again.")
-                }
+                publishFailure("Session expired — please sign in again.")
                 return@launch
             }
+
             try {
                 val res = api.books("Bearer $token")
-                val resolvedBooks = res.data.map { book ->
-                    val resolvedCover = book.coverUrl?.let { url ->
-                        if (url.startsWith("http://") || url.startsWith("https://")) {
-                            url
-                        } else {
-                            "${BuildConfig.API_BASE_URL.removeSuffix("/")}/${url.removePrefix("/")}"
-                        }
-                    }
-                    val resolvedChapters = book.chapters.map { ch ->
-                        val resolvedAudio = ch.audioUrl?.let { url ->
-                            if (url.startsWith("http://") || url.startsWith("https://")) {
-                                url
-                            } else {
-                                "${BuildConfig.API_BASE_URL.removeSuffix("/")}/${url.removePrefix("/")}"
-                            }
-                        }
-                        ch.copy(audioUrl = resolvedAudio)
-                    }
-                    book.copy(coverUrl = resolvedCover, chapters = resolvedChapters)
-                }
-                val filteredBooks = resolvedBooks.filter { isAllowedBook(it.title) }
-                val content = withContext(Dispatchers.Default) {
+                val filteredBooks = resolveBookUrls(res.data).filter { isAllowedBook(it.title) }
+                cache?.save(res.data)
+                val content = withContext(computeDispatcher) {
                     categorizeBooks(filteredBooks)
                 }
-                _state.value = content
+                lastSyncedAtMs = System.nanoTime() / 1_000_000L
+                _state.value = content.copy(isRefreshing = false, refreshError = null)
             } catch (e: CancellationException) {
                 throw e
-            } catch (e: IOException) {
-                if (_state.value !is BooksUiState.Content) {
-                    _state.value = BooksUiState.Error("Could not connect to library. Tap to retry.")
-                }
-            } catch (e: HttpException) {
-                if (_state.value !is BooksUiState.Content) {
-                    _state.value = BooksUiState.Error("Library server error (${e.code()}).")
-                }
-            } catch (e: Exception) {
-                if (_state.value !is BooksUiState.Content) {
-                    _state.value = BooksUiState.Error("Failed to load books. Tap to retry.")
-                }
+            } catch (e: Throwable) {
+                publishFailure(mapBooksError(e))
             }
         }
+    }
+
+    fun dismissRefreshError() {
+        val current = _state.value
+        if (current is BooksUiState.Content && current.refreshError != null) {
+            _state.value = current.copy(refreshError = null)
+        }
+    }
+
+    private fun publishFailure(message: String) {
+        val current = _state.value
+        _state.value = if (current is BooksUiState.Content) {
+            current.copy(isRefreshing = false, refreshError = message)
+        } else {
+            BooksUiState.Error(message)
+        }
+    }
+
+    private companion object {
+        const val STALE_MS = 2 * 60 * 1000L
     }
 }

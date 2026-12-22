@@ -13,6 +13,7 @@ import androidx.compose.animation.SharedTransitionScope
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutLinearInEasing
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
@@ -21,6 +22,8 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
@@ -35,6 +38,7 @@ import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.gestures.rememberDraggableState
+import androidx.compose.foundation.interaction.collectIsDraggedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -54,8 +58,11 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.filled.Close
@@ -69,8 +76,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -81,36 +86,51 @@ import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.setProgress
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -127,6 +147,7 @@ import com.spark.app.ui.theme.CoverTier
 import com.spark.app.ui.theme.EqualizerBars
 import com.spark.app.ui.theme.MorphingPlayPauseGlyph
 import com.spark.app.ui.theme.ProceduralBookCover
+import com.spark.app.ui.theme.SparkFont
 import com.spark.app.ui.theme.SparkMotion
 import com.spark.app.ui.theme.SparkPalette
 import com.spark.app.ui.theme.SparkShapes
@@ -143,6 +164,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.math.abs
 import kotlin.math.cos
+import kotlin.math.exp
 import kotlin.math.max
 import kotlin.math.roundToInt
 import kotlin.math.sin
@@ -182,38 +204,11 @@ fun MiniAudioPlayer(
         }
     }
 
-    val surfaceSharedModifier = if (sharedTransitionScope != null && animatedVisibilityScope != null) {
-        with(sharedTransitionScope) {
-            Modifier.sharedBounds(
-                sharedContentState = rememberSharedContentState(key = "audio-surface"),
-                animatedVisibilityScope = animatedVisibilityScope,
-                boundsTransform = { _, _ -> spring(dampingRatio = 0.86f, stiffness = 420f) },
-                resizeMode = SharedTransitionScope.ResizeMode.RemeasureToBounds
-            )
-        }
-    } else {
-        Modifier
-    }
+    // Single outer AnimatedVisibility lives in AppNav; avoid nested double transitions.
+    if (state.url == null) return
 
-    val artSharedModifier = if (sharedTransitionScope != null && animatedVisibilityScope != null) {
-        with(sharedTransitionScope) {
-            Modifier.sharedElement(
-                sharedContentState = rememberSharedContentState(key = "audio-art"),
-                animatedVisibilityScope = animatedVisibilityScope,
-                boundsTransform = { _, _ -> spring(dampingRatio = 0.86f, stiffness = 420f) }
-            )
-        }
-    } else {
-        Modifier
-    }
-
-    AnimatedVisibility(
-        visible = state.url != null,
-        enter = slideInVertically(initialOffsetY = { it / 2 }) + fadeIn(tween(SparkMotion.FadeInMs)),
-        exit = slideOutVertically(targetOffsetY = { it / 2 }) + fadeOut(tween(SparkMotion.FadeOutMs)),
-        modifier = modifier
-    ) {
-        val cardShape = RoundedCornerShape(18.dp)
+    val cardShape = RoundedCornerShape(18.dp)
+    Box(modifier = modifier) {
         Surface(
             shape = cardShape,
             color = SparkPalette.Raise3,
@@ -221,7 +216,6 @@ fun MiniAudioPlayer(
             shadowElevation = 8.dp,
             modifier = Modifier
                 .fillMaxWidth()
-                .then(surfaceSharedModifier)
                 .graphicsLayer {
                     translationY = offsetY.value
                     val dragProgress = (offsetY.value / dismissThresholdPx).coerceIn(0f, 1f)
@@ -255,7 +249,7 @@ fun MiniAudioPlayer(
                                 haptics.tick()
                                 offsetY.animateTo(
                                     targetValue = dismissExitTargetPx,
-                                    animationSpec = tween(durationMillis = 180, easing = FastOutLinearInEasing)
+                                    animationSpec = tween(durationMillis = 160, easing = FastOutLinearInEasing)
                                 )
                                 onDismiss()
                             } else {
@@ -328,7 +322,6 @@ fun MiniAudioPlayer(
                     Box(
                         modifier = Modifier
                             .size(42.dp)
-                            .then(artSharedModifier)
                             .clip(RoundedCornerShape(11.dp))
                             .background(SparkPalette.Raise2)
                             .border(1.dp, SparkPalette.Amber.copy(alpha = 0.35f), RoundedCornerShape(11.dp)),
@@ -505,24 +498,28 @@ private fun MiniAudioProgressBar(
     } else {
         0f
     }
-    val animatedProgress by animateFloatAsState(
+    val animatedProgressState = animateFloatAsState(
         targetValue = progress,
-        animationSpec = tween(durationMillis = 400, easing = LinearEasing),
+        animationSpec = tween(durationMillis = 280, easing = LinearEasing),
         label = "mini audio progress"
     )
+    val fillColor = if (failed) SparkPalette.Clay else SparkPalette.Amber
+    val trackColor = SparkPalette.Raise1
     Box(
         modifier = Modifier
             .fillMaxWidth()
             .height(2.5.dp)
-            .background(SparkPalette.Raise1)
-    ) {
-        Box(
-            modifier = Modifier
-                .fillMaxWidth(animatedProgress)
-                .height(2.5.dp)
-                .background(if (failed) SparkPalette.Clay else SparkPalette.Amber)
-        )
-    }
+            .drawBehind {
+                drawRect(color = trackColor)
+                val f = animatedProgressState.value.coerceIn(0f, 1f)
+                if (f > 0f) {
+                    drawRect(
+                        color = fillColor,
+                        size = Size(size.width * f, size.height)
+                    )
+                }
+            }
+    )
 }
 
 @OptIn(ExperimentalSharedTransitionApi::class, ExperimentalMaterial3Api::class)
@@ -551,7 +548,15 @@ fun AudioPlayerOverlay(
     val screenWidth = configuration.screenWidthDp.dp
     val screenHeight = configuration.screenHeightDp.dp
 
-    val playlist = player.getPlaylist()
+    val playlist = remember(state.url, state.bookTitle) { player.getPlaylist() }
+    val currentChapterIndex = remember(playlist, state.url) {
+        val raw = player.getCurrentPlaylistIndex()
+        when {
+            raw in playlist.indices -> raw
+            else -> playlist.indexOfFirst { isSameAudioUrl(it.url, state.url) }
+        }
+    }
+    val hasNextChapter = playlist.isNotEmpty() && currentChapterIndex in 0 until playlist.lastIndex
     var showChaptersSheet by remember { mutableStateOf(false) }
     var showTranscript by remember { mutableStateOf(false) }
     var showSpeedDial by remember { mutableStateOf(false) }
@@ -596,9 +601,11 @@ fun AudioPlayerOverlay(
         }
     }
 
-    val animatedDominantColor by animateColorAsState(
+    // Read dominantColorState.value ONLY inside drawBehind/graphicsLayer so the 480ms bloom
+    // triggers zero recompositions across AudioPlayerOverlay.
+    val dominantColorState = animateColorAsState(
         targetValue = dominantColor,
-        animationSpec = tween(durationMillis = 650),
+        animationSpec = tween(durationMillis = 480, easing = FastOutSlowInEasing),
         label = "ambient glow color"
     )
 
@@ -633,15 +640,14 @@ fun AudioPlayerOverlay(
         transcriptLoading = false
     }
 
-    // Swipe-down-to-dismiss + Predictive Back physics
+    // Swipe-down-to-dismiss + Predictive Back physics (read in drawBehind/graphicsLayer only)
     val dragOffsetY = remember { Animatable(0f) }
-    var backProgress by remember { mutableFloatStateOf(0f) }
+    val backProgress = remember { mutableFloatStateOf(0f) }
     val dismissThresholdPx = with(density) { 100.dp.toPx() }
-    val dismissExitTargetPx = with(density) { (screenHeight * 0.42f).toPx() }
 
     LaunchedEffect(state.url) {
         dragOffsetY.snapTo(0f)
-        backProgress = 0f
+        backProgress.floatValue = 0f
     }
 
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
@@ -652,40 +658,15 @@ fun AudioPlayerOverlay(
         PredictiveBackHandler(enabled = !showChaptersSheet) { progress ->
             try {
                 progress.collect { event ->
-                    backProgress = event.progress.coerceIn(0f, 1f)
+                    backProgress.floatValue = event.progress.coerceIn(0f, 1f)
                 }
                 haptics.tick()
                 onDismiss()
             } catch (e: CancellationException) {
-                backProgress = 0f
+                backProgress.floatValue = 0f
                 throw e
             }
         }
-    }
-
-    val surfaceSharedModifier = if (sharedTransitionScope != null && animatedVisibilityScope != null) {
-        with(sharedTransitionScope) {
-            Modifier.sharedBounds(
-                sharedContentState = rememberSharedContentState(key = "audio-surface"),
-                animatedVisibilityScope = animatedVisibilityScope,
-                boundsTransform = { _, _ -> spring(dampingRatio = 0.86f, stiffness = 420f) },
-                resizeMode = SharedTransitionScope.ResizeMode.RemeasureToBounds
-            )
-        }
-    } else {
-        Modifier
-    }
-
-    val artSharedModifier = if (sharedTransitionScope != null && animatedVisibilityScope != null) {
-        with(sharedTransitionScope) {
-            Modifier.sharedElement(
-                sharedContentState = rememberSharedContentState(key = "audio-art"),
-                animatedVisibilityScope = animatedVisibilityScope,
-                boundsTransform = { _, _ -> spring(dampingRatio = 0.86f, stiffness = 420f) }
-            )
-        }
-    } else {
-        Modifier
     }
 
     Box(modifier = Modifier.fillMaxSize()) {
@@ -695,7 +676,7 @@ fun AudioPlayerOverlay(
                 .fillMaxSize()
                 .drawBehind {
                     val dragFraction = (dragOffsetY.value / dismissThresholdPx).coerceIn(0f, 1f)
-                    val dismissFraction = max(dragFraction, backProgress).coerceIn(0f, 1f)
+                    val dismissFraction = max(dragFraction, backProgress.floatValue).coerceIn(0f, 1f)
                     drawRect(
                         color = Color.Black.copy(
                             alpha = (0.72f * (1f - dismissFraction * 0.7f)).coerceIn(0f, 1f)
@@ -708,17 +689,16 @@ fun AudioPlayerOverlay(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .then(surfaceSharedModifier)
                 .graphicsLayer {
                     val dragFraction = (dragOffsetY.value / dismissThresholdPx).coerceIn(0f, 1f)
-                    val dismissFraction = max(dragFraction, backProgress).coerceIn(0f, 1f)
+                    val dismissFraction = max(dragFraction, backProgress.floatValue).coerceIn(0f, 1f)
                     val sheetScale = 1f - (dismissFraction * 0.06f)
-                    translationY = dragOffsetY.value + backProgress * 42.dp.toPx()
+                    translationY = dragOffsetY.value + backProgress.floatValue * 42.dp.toPx()
                     scaleX = sheetScale
                     scaleY = sheetScale
                     val topCornerDp = (dismissFraction * 28f).dp
                     shape = RoundedCornerShape(topStart = topCornerDp, topEnd = topCornerDp)
-                    clip = true
+                    clip = dismissFraction > 0.001f
                 }
                 .background(SparkPalette.Ink)
                 .draggable(
@@ -737,17 +717,14 @@ fun AudioPlayerOverlay(
                         }
                     },
                     onDragStopped = { velocity ->
-                        coroutineScope.launch {
-                            val shouldDismiss = (dragOffsetY.value > dismissThresholdPx) ||
-                                (velocity > 900f && dragOffsetY.value > 24f)
-                            if (shouldDismiss) {
-                                haptics.tick()
-                                dragOffsetY.animateTo(
-                                    targetValue = dismissExitTargetPx,
-                                    animationSpec = tween(durationMillis = 160, easing = FastOutLinearInEasing)
-                                )
-                                onDismiss()
-                            } else {
+                        val shouldDismiss = (dragOffsetY.value > dismissThresholdPx) ||
+                            (velocity > 850f && dragOffsetY.value > 24f)
+                        if (shouldDismiss) {
+                            haptics.tick()
+                            // Hand off directly to AppNav's slide-out transition (no double exit motion).
+                            onDismiss()
+                        } else {
+                            coroutineScope.launch {
                                 dragOffsetY.animateTo(
                                     targetValue = 0f,
                                     animationSpec = SparkMotion.spatialEnter
@@ -757,19 +734,24 @@ fun AudioPlayerOverlay(
                     }
                 )
         ) {
-            val coverGlowCenter = Offset(
-                with(density) { (screenWidth / 2).toPx() },
-                with(density) { (screenHeight * 0.27f).toPx() }
-            )
-            val coverGlowRadius = with(density) { (screenWidth * 1.1f).toPx() }
+            val coverGlowCenter = remember(screenWidth, screenHeight, density) {
+                Offset(
+                    with(density) { (screenWidth / 2).toPx() },
+                    with(density) { (screenHeight * 0.27f).toPx() }
+                )
+            }
+            val coverGlowRadius = remember(screenWidth, density) {
+                with(density) { (screenWidth * 1.1f).toPx() }
+            }
 
-            // Luminance-clamped dominant radial glow + orbital halos behind cover
+            // Luminance-clamped dominant radial glow + refined orbital halos (draw phase only)
             Canvas(modifier = Modifier.fillMaxSize()) {
+                val glow = dominantColorState.value
                 drawRect(
                     brush = Brush.radialGradient(
                         colors = listOf(
-                            animatedDominantColor.copy(alpha = 0.62f),
-                            animatedDominantColor.copy(alpha = 0.24f),
+                            glow.copy(alpha = 0.56f),
+                            glow.copy(alpha = 0.20f),
                             Color.Transparent
                         ),
                         center = coverGlowCenter,
@@ -778,31 +760,28 @@ fun AudioPlayerOverlay(
                 )
 
                 val haloStroke = Stroke(width = 1.dp.toPx())
-                val r1 = size.minDimension * 0.30f
-                val r2 = size.minDimension * 0.44f
-                val r3 = size.minDimension * 0.58f
                 drawCircle(
-                    color = SparkPalette.Amber.copy(alpha = 0.09f),
-                    radius = r1,
+                    color = SparkPalette.Amber.copy(alpha = 0.07f),
+                    radius = size.minDimension * 0.30f,
                     center = coverGlowCenter,
                     style = haloStroke
                 )
                 drawCircle(
-                    color = animatedDominantColor.copy(alpha = 0.18f),
-                    radius = r2,
+                    color = glow.copy(alpha = 0.13f),
+                    radius = size.minDimension * 0.44f,
                     center = coverGlowCenter,
                     style = haloStroke
                 )
                 drawCircle(
-                    color = SparkPalette.OnPage.copy(alpha = 0.045f),
-                    radius = r3,
+                    color = SparkPalette.OnPage.copy(alpha = 0.035f),
+                    radius = size.minDimension * 0.58f,
                     center = coverGlowCenter,
                     style = haloStroke
                 )
 
                 drawRect(
                     brush = Brush.verticalGradient(
-                        0.0f to animatedDominantColor.copy(alpha = 0.22f),
+                        0.0f to glow.copy(alpha = 0.20f),
                         0.42f to SparkPalette.Page.copy(alpha = 0.45f),
                         0.72f to SparkPalette.Ink.copy(alpha = 0.92f),
                         1.0f to SparkPalette.Ink
@@ -949,15 +928,23 @@ fun AudioPlayerOverlay(
 
                 Spacer(Modifier.weight(0.08f))
 
-                // --- Central Stage: Book Cover OR Live Synced Transcript ---
-                val coverHeight = (screenHeight * 0.31f).coerceIn(210.dp, 285.dp)
-                val coverWidth = (coverHeight * (2f / 3f)).coerceIn(140.dp, 192.dp)
+                // --- Central Stage: Book Cover OR Continuous Streaming Transcript ---
+                val coverHeight = (screenHeight * 0.34f).coerceIn(224.dp, 310.dp)
+                val coverWidth = (coverHeight * (2f / 3f)).coerceIn(150.dp, 206.dp)
 
                 AnimatedContent(
                     targetState = showTranscript,
                     transitionSpec = {
-                        (fadeIn(tween(SparkMotion.FadeInMs)) togetherWith
-                            fadeOut(tween(SparkMotion.FadeOutMs)))
+                        (fadeIn(tween(durationMillis = 200, easing = FastOutSlowInEasing)) +
+                            scaleIn(
+                                initialScale = 0.96f,
+                                animationSpec = spring(dampingRatio = 0.90f, stiffness = 460f)
+                            )) togetherWith
+                            (fadeOut(tween(durationMillis = 140, easing = FastOutLinearInEasing)) +
+                                scaleOut(
+                                    targetScale = 0.97f,
+                                    animationSpec = tween(durationMillis = 140, easing = FastOutLinearInEasing)
+                                ))
                     },
                     label = "coverTranscriptSwitch",
                     modifier = Modifier.fillMaxWidth()
@@ -971,32 +958,45 @@ fun AudioPlayerOverlay(
                         ) {
                             var coverLoadFailed by remember(state.coverUrl) { mutableStateOf(false) }
                             val coverShape = RoundedCornerShape(14.dp)
-                            Surface(
-                                shape = coverShape,
-                                shadowElevation = 24.dp,
-                                color = SparkPalette.Raise1,
-                                border = BorderStroke(1.dp, SparkPalette.OnPage.copy(alpha = 0.16f)),
+                            Box(
                                 modifier = Modifier
                                     .height(coverHeight)
                                     .width(coverWidth)
-                                    .then(artSharedModifier)
-                                    .shadow(
-                                        elevation = 24.dp,
-                                        shape = coverShape,
-                                        spotColor = animatedDominantColor.copy(alpha = 0.72f),
-                                        ambientColor = animatedDominantColor.copy(alpha = 0.35f)
-                                    )
+                                    .graphicsLayer {
+                                        shadowElevation = 24.dp.toPx()
+                                        shape = coverShape
+                                        clip = false
+                                        val glow = dominantColorState.value
+                                        spotShadowColor = glow.copy(alpha = 0.72f)
+                                        ambientShadowColor = glow.copy(alpha = 0.35f)
+                                    }
                                     .clip(coverShape)
+                                    .background(SparkPalette.Raise1)
+                                    .sparkPress(
+                                        onClick = {
+                                            haptics.tick()
+                                            if (state.failed) {
+                                                retryPlaybackPreservingMetadata(player, state)
+                                            } else {
+                                                player.toggle()
+                                            }
+                                        },
+                                        squishScale = 0.97f,
+                                        shape = coverShape,
+                                        role = Role.Button,
+                                        contentDescription = if (state.playing) "Pause $title" else "Play $title"
+                                    )
+                                    .border(1.dp, SparkPalette.OnPage.copy(alpha = 0.16f), coverShape)
                             ) {
                                 if (!state.coverUrl.isNullOrBlank() && !coverLoadFailed) {
                                     AsyncImage(
                                         model = ImageRequest.Builder(context)
                                             .data(state.coverUrl)
-                                            .crossfade(true)
+                                            .crossfade(180)
                                             .diskCachePolicy(CachePolicy.ENABLED)
                                             .memoryCachePolicy(CachePolicy.ENABLED)
                                             .build(),
-                                        contentDescription = title,
+                                        contentDescription = null,
                                         contentScale = ContentScale.Crop,
                                         onError = { coverLoadFailed = true },
                                         modifier = Modifier.fillMaxSize()
@@ -1069,20 +1069,16 @@ fun AudioPlayerOverlay(
 
                 Spacer(Modifier.weight(0.06f))
 
-                // --- Pill Action Row: Chapters + Transcript Toggle ---
+                // --- Pill Action Row: Chapters + Transcript Toggle (48dp touch targets) ---
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     if (playlist.isNotEmpty()) {
-                        Surface(
-                            shape = SparkShapes.pill,
-                            color = SparkPalette.Raise2.copy(alpha = 0.85f),
-                            border = BorderStroke(1.dp, SparkPalette.Line),
+                        Box(
                             modifier = Modifier
-                                .heightIn(min = 38.dp)
-                                .clip(SparkShapes.pill)
+                                .heightIn(min = 48.dp)
                                 .sparkPress(
                                     onClick = {
                                         haptics.press()
@@ -1090,11 +1086,17 @@ fun AudioPlayerOverlay(
                                     },
                                     squishScale = 0.94f,
                                     shape = SparkShapes.pill,
-                                    role = Role.Button
-                                )
+                                    role = Role.Button,
+                                    contentDescription = "Open chapters list, ${playlist.size} chapters"
+                                ),
+                            contentAlignment = Alignment.Center
                         ) {
                             Row(
-                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                                modifier = Modifier
+                                    .clip(SparkShapes.pill)
+                                    .background(SparkPalette.Raise2.copy(alpha = 0.85f))
+                                    .border(1.dp, SparkPalette.Line, SparkShapes.pill)
+                                    .padding(horizontal = 16.dp, vertical = 9.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Icon(
@@ -1105,7 +1107,7 @@ fun AudioPlayerOverlay(
                                 )
                                 Spacer(Modifier.width(6.dp))
                                 Text(
-                                    text = "Chapters (${playlist.size})",
+                                    text = "Chapters",
                                     color = SparkPalette.OnPage,
                                     style = SparkType.meta.copy(fontWeight = FontWeight.SemiBold)
                                 )
@@ -1113,21 +1115,17 @@ fun AudioPlayerOverlay(
                         }
                     }
 
-                    val transcriptActive = showTranscript
-                    Surface(
-                        shape = SparkShapes.pill,
-                        color = if (transcriptActive) {
-                            SparkPalette.Amber.copy(alpha = 0.16f)
-                        } else {
-                            SparkPalette.Raise2.copy(alpha = 0.85f)
-                        },
-                        border = BorderStroke(
-                            1.dp,
-                            if (transcriptActive) SparkPalette.Amber.copy(alpha = 0.65f) else SparkPalette.Line
-                        ),
+                    val transcriptProgress = animateFloatAsState(
+                        targetValue = if (showTranscript) 1f else 0f,
+                        animationSpec = spring(dampingRatio = 0.85f, stiffness = 560f),
+                        label = "transcriptPillProgress"
+                    )
+                    val inactivePillBg = SparkPalette.Raise2.copy(alpha = 0.85f)
+                    val activePillBg = SparkPalette.Amber.copy(alpha = 0.16f)
+                    val activePillBorder = SparkPalette.Amber.copy(alpha = 0.65f)
+                    Box(
                         modifier = Modifier
-                            .heightIn(min = 38.dp)
-                            .clip(SparkShapes.pill)
+                            .heightIn(min = 48.dp)
                             .sparkPress(
                                 onClick = {
                                     haptics.press()
@@ -1135,22 +1133,45 @@ fun AudioPlayerOverlay(
                                 },
                                 squishScale = 0.94f,
                                 shape = SparkShapes.pill,
-                                role = Role.Button
-                            )
+                                role = Role.Button,
+                                stateDescription = if (showTranscript) "Transcript open" else "Cover open"
+                            ),
+                        contentAlignment = Alignment.Center
                     ) {
                         Row(
-                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                            modifier = Modifier
+                                .clip(SparkShapes.pill)
+                                .drawBehind {
+                                    val p = transcriptProgress.value.coerceIn(0f, 1f)
+                                    val r = CornerRadius(size.height * 0.5f, size.height * 0.5f)
+                                    drawRoundRect(
+                                        color = lerp(inactivePillBg, activePillBg, p),
+                                        cornerRadius = r
+                                    )
+                                    drawRoundRect(
+                                        color = lerp(SparkPalette.Line, activePillBorder, p),
+                                        cornerRadius = r,
+                                        style = Stroke(width = 1.dp.toPx())
+                                    )
+                                }
+                                .padding(horizontal = 16.dp, vertical = 9.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             TranscriptLinesIcon(
-                                color = if (transcriptActive) SparkPalette.Amber else SparkPalette.OnPage,
+                                color = if (showTranscript) SparkPalette.Amber else SparkPalette.OnPage,
                                 modifier = Modifier.size(15.dp)
                             )
                             Spacer(Modifier.width(6.dp))
-                            Text(
-                                text = if (transcriptActive) "Cover" else "Transcript",
-                                color = if (transcriptActive) SparkPalette.Amber else SparkPalette.OnPage,
-                                style = SparkType.meta.copy(fontWeight = FontWeight.SemiBold)
+                            BasicText(
+                                text = if (showTranscript) "Cover" else "Transcript",
+                                style = remember { SparkType.meta.copy(fontWeight = FontWeight.SemiBold) },
+                                color = {
+                                    lerp(
+                                        SparkPalette.OnPage,
+                                        SparkPalette.Amber,
+                                        transcriptProgress.value.coerceIn(0f, 1f)
+                                    )
+                                }
                             )
                         }
                     }
@@ -1212,27 +1233,41 @@ fun AudioPlayerOverlay(
 
                 Spacer(Modifier.weight(0.06f))
 
-                // --- Scrubber & 3-Column Tabular Time Row ---
+                // --- Book Chapter Completion Bar ---
+                if (playlist.size > 1 && currentChapterIndex >= 0) {
+                    BookChapterProgressBar(
+                        chapterIndex = currentChapterIndex,
+                        totalChapters = playlist.size,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(bottom = 12.dp)
+                    )
+                }
+
+                // --- 120fps Canvas Scrubber & Tabular Time Row ---
                 OverlayScrubberSection(
                     player = player,
                     durationMs = duration,
                     failed = state.failed,
                     buffering = state.buffering,
+                    playing = state.playing,
+                    playbackSpeed = state.playbackSpeed,
                     scrubbing = scrubbing,
                     scrubPosition = scrubPosition
                 )
 
                 Spacer(Modifier.weight(0.08f))
 
-                // --- Playback Controls Row (5-Button Cluster with -15s / +15s) ---
+                // --- Playback Controls Row (5-Button Cluster with kinetic animations) ---
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceEvenly,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    // 1. Previous Chapter
+                    // 1. Previous Chapter / Restart Chapter
                     ChapterSkipButton(
                         isNext = false,
+                        enabled = true,
                         onClick = {
                             if (player.snapshot().positionMs > 3000L) {
                                 player.seekTo(0L)
@@ -1243,32 +1278,33 @@ fun AudioPlayerOverlay(
                         }
                     )
 
-                    // 2. Rewind 15s
+                    // 2. Rewind 15s (whip rotation + amber ring pulse + number kick)
                     CircularSeekButton(
                         seconds = AudioPlayerBox.SEEK_STEP_SECONDS,
                         isForward = false,
                         onClick = { player.skipBack15() }
                     )
 
-                    // 3. Central Luminous Play/Pause Button
-                    val playButtonGlow = SparkPalette.Amber.copy(alpha = 0.48f)
+                    // 3. Central Luminous Play/Pause/Retry Button
+                    val playBtnColor = if (state.failed) SparkPalette.Clay else SparkPalette.Amber
+                    val playGlowColor = playBtnColor.copy(alpha = 0.45f)
                     Box(
                         modifier = Modifier
                             .size(72.dp)
-                            .shadow(
-                                elevation = 16.dp,
-                                shape = CircleShape,
-                                spotColor = playButtonGlow,
-                                ambientColor = playButtonGlow
-                            )
+                            .graphicsLayer {
+                                shadowElevation = 18.dp.toPx()
+                                shape = CircleShape
+                                clip = false
+                                spotShadowColor = playGlowColor
+                                ambientShadowColor = playGlowColor
+                            }
                             .clip(CircleShape)
                             .background(
-                                Brush.verticalGradient(
-                                    listOf(
-                                        Color(0xFFFFC570),
-                                        SparkPalette.Amber
-                                    )
-                                )
+                                if (state.failed) {
+                                    Brush.verticalGradient(listOf(SparkPalette.Clay, Color(0xFFD18270)))
+                                } else {
+                                    Brush.verticalGradient(listOf(Color(0xFFFFC570), SparkPalette.Amber))
+                                }
                             )
                             .border(1.dp, SparkPalette.OnPage.copy(alpha = 0.30f), CircleShape)
                             .sparkPress(
@@ -1280,7 +1316,7 @@ fun AudioPlayerOverlay(
                                         player.toggle()
                                     }
                                 },
-                                squishScale = 0.92f,
+                                squishScale = 0.90f,
                                 shape = CircleShape,
                                 role = Role.Button,
                                 contentDescription = if (state.failed) "Retry playback" else if (state.playing) "Pause" else "Play"
@@ -1289,7 +1325,7 @@ fun AudioPlayerOverlay(
                     ) {
                         if (state.buffering) {
                             CircularProgressIndicator(
-                                modifier = Modifier.size(32.dp),
+                                modifier = Modifier.size(30.dp),
                                 color = SparkPalette.Ink,
                                 strokeWidth = 3.dp
                             )
@@ -1302,17 +1338,21 @@ fun AudioPlayerOverlay(
                         }
                     }
 
-                    // 4. Fast Forward 15s
+                    // 4. Fast Forward 15s (whip rotation + amber ring pulse + number kick)
                     CircularSeekButton(
                         seconds = AudioPlayerBox.SEEK_STEP_SECONDS,
                         isForward = true,
                         onClick = { player.skipForward15() }
                     )
 
-                    // 5. Next Chapter
+                    // 5. Next Chapter (kinetic kick + accurate boundary dimming)
                     ChapterSkipButton(
                         isNext = true,
-                        onClick = { player.playNextChapter() }
+                        enabled = hasNextChapter || playlist.isEmpty(),
+                        onClick = {
+                            val skipped = player.playNextChapter()
+                            if (!skipped) haptics.reject()
+                        }
                     )
                 }
 
@@ -1406,39 +1446,52 @@ fun AudioPlayerOverlay(
                             }
                         }
                         Spacer(Modifier.height(8.dp))
+                        val sheetScrollState = rememberLazyListState(
+                            initialFirstVisibleItemIndex = (currentChapterIndex - 2).coerceAtLeast(0)
+                        )
                         LazyColumn(
+                            state = sheetScrollState,
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .heightIn(max = 420.dp),
                             contentPadding = PaddingValues(bottom = 20.dp),
                             verticalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
-                            itemsIndexed(playlist) { index, item ->
+                            itemsIndexed(
+                                items = playlist,
+                                key = { index, item -> "${item.url}#$index" }
+                            ) { index, item ->
                                 val isCurrent = isSameAudioUrl(item.url, state.url)
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
+                                        .heightIn(min = 48.dp)
                                         .clip(RoundedCornerShape(12.dp))
                                         .background(
                                             if (isCurrent) SparkPalette.Amber.copy(alpha = 0.14f)
                                             else Color.Transparent
                                         )
-                                        .clickable {
-                                            haptics.tick()
-                                            coroutineScope.launch {
-                                                sheetState.hide()
-                                                showChaptersSheet = false
-                                            }
-                                            player.playUrl(
-                                                url = item.url,
-                                                title = item.title,
-                                                queue = playlist,
-                                                isBookPlayback = true,
-                                                coverUrl = item.coverUrl ?: state.coverUrl,
-                                                author = item.author ?: state.author,
-                                                bookTitle = item.bookTitle ?: state.bookTitle
-                                            )
-                                        }
+                                        .sparkPress(
+                                            onClick = {
+                                                haptics.tick()
+                                                coroutineScope.launch {
+                                                    sheetState.hide()
+                                                    showChaptersSheet = false
+                                                }
+                                                player.playUrl(
+                                                    url = item.url,
+                                                    title = item.title,
+                                                    queue = playlist,
+                                                    isBookPlayback = true,
+                                                    coverUrl = item.coverUrl ?: state.coverUrl,
+                                                    author = item.author ?: state.author,
+                                                    bookTitle = item.bookTitle ?: state.bookTitle
+                                                )
+                                            },
+                                            squishScale = 0.98f,
+                                            shape = RoundedCornerShape(12.dp),
+                                            role = Role.Button
+                                        )
                                         .padding(horizontal = 12.dp, vertical = 12.dp),
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
@@ -1511,77 +1564,334 @@ private fun isSameAudioUrl(a: String?, b: String?): Boolean {
 }
 
 @Composable
+private fun BookChapterProgressBar(
+    chapterIndex: Int,
+    totalChapters: Int,
+    modifier: Modifier = Modifier
+) {
+    val fraction = if (totalChapters > 0) {
+        ((chapterIndex + 1).toFloat() / totalChapters.toFloat()).coerceIn(0f, 1f)
+    } else 0f
+    val animatedFraction = animateFloatAsState(
+        targetValue = fraction,
+        animationSpec = spring(dampingRatio = 0.9f, stiffness = 420f),
+        label = "chapterCompletionFraction"
+    )
+    Row(
+        modifier = modifier.semantics(mergeDescendants = true) {
+            contentDescription = "Chapter ${chapterIndex + 1} of $totalChapters"
+            progressBarRangeInfo = ProgressBarRangeInfo(current = fraction, range = 0f..1f)
+        },
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Text(
+            text = "Ch ${chapterIndex + 1} / $totalChapters",
+            color = SparkPalette.OnPageDim,
+            style = SparkType.compactMeta.tabular().copy(fontWeight = FontWeight.Medium),
+            maxLines = 1,
+            softWrap = false
+        )
+        Box(
+            modifier = Modifier
+                .weight(1f)
+                .height(3.dp)
+                .drawBehind {
+                    val corner = CornerRadius(size.height * 0.5f, size.height * 0.5f)
+                    drawRoundRect(
+                        color = SparkPalette.Line.copy(alpha = 0.65f),
+                        cornerRadius = corner
+                    )
+                    val f = animatedFraction.value.coerceIn(0f, 1f)
+                    if (f > 0f) {
+                        drawRoundRect(
+                            color = SparkPalette.Amber.copy(alpha = 0.85f),
+                            size = Size(size.width * f, size.height),
+                            cornerRadius = corner
+                        )
+                    }
+                }
+        )
+    }
+}
+
+@Composable
 private fun OverlayScrubberSection(
     player: AudioPlayerBox,
     durationMs: Long,
     failed: Boolean,
     buffering: Boolean,
+    playing: Boolean,
+    playbackSpeed: Float,
     scrubbing: MutableState<Boolean>,
     scrubPosition: MutableFloatState
 ) {
+    val haptics = rememberSparkHaptics()
     val initialPosition = remember(player) { player.snapshot().positionMs }
     val positionMs by remember(player) {
         player.state.map { it.positionMs }.distinctUntilChanged()
     }.collectAsStateWithLifecycle(initialValue = initialPosition)
-    val animatedPosition by animateFloatAsState(
-        targetValue = positionMs.toFloat(),
-        animationSpec = tween(durationMillis = 500, easing = LinearEasing),
-        label = "audio position"
+
+    // Real-time continuous clock between 250ms player ticks so the scrubber glides at 120fps.
+    val livePosMs = remember { mutableFloatStateOf(positionMs.toFloat()) }
+    var anchorPosMs by remember { mutableLongStateOf(positionMs) }
+    var anchorFrameNs by remember { mutableLongStateOf(0L) }
+    LaunchedEffect(positionMs) {
+        anchorPosMs = positionMs
+        anchorFrameNs = System.nanoTime()
+        if (!scrubbing.value) {
+            livePosMs.floatValue = positionMs.toFloat()
+        }
+    }
+    LaunchedEffect(playing, buffering, playbackSpeed, durationMs) {
+        if (!playing || buffering) return@LaunchedEffect
+        val maxMs = durationMs.toFloat().coerceAtLeast(1f)
+        while (true) {
+            withFrameNanos {
+                if (!scrubbing.value && anchorFrameNs > 0L) {
+                    val elapsedMs = ((System.nanoTime() - anchorFrameNs) / 1_000_000f).coerceIn(0f, 550f)
+                    livePosMs.floatValue = (anchorPosMs + elapsedMs * playbackSpeed).coerceIn(0f, maxMs)
+                }
+            }
+        }
+    }
+
+    val grabProgress = animateFloatAsState(
+        targetValue = if (scrubbing.value) 1f else 0f,
+        animationSpec = spring(dampingRatio = 0.85f, stiffness = 560f),
+        label = "scrubberGrab"
     )
+    val safeDuration = durationMs.toFloat().coerceAtLeast(1f)
     val isScrubbing = scrubbing.value
-    val currentMs = if (isScrubbing) scrubPosition.floatValue.toLong() else positionMs
-    val remainingMs = (durationMs - currentMs).coerceAtLeast(0L)
+    val displayedSecMs = if (isScrubbing) scrubPosition.floatValue.toLong() else positionMs
+    val remainingMs = (durationMs - displayedSecMs).coerceAtLeast(0L)
 
     Column {
-        Slider(
-            value = (if (isScrubbing) scrubPosition.floatValue else animatedPosition)
-                .coerceIn(0f, durationMs.toFloat().coerceAtLeast(1f)),
-            onValueChange = {
-                scrubbing.value = true
-                scrubPosition.floatValue = it
-            },
-            onValueChangeFinished = {
-                player.seekTo(scrubPosition.floatValue.toLong())
-                scrubbing.value = false
-            },
-            valueRange = 0f..durationMs.toFloat().coerceAtLeast(1f),
-            colors = SliderDefaults.colors(
-                thumbColor = SparkPalette.Amber,
-                activeTrackColor = SparkPalette.Amber,
-                inactiveTrackColor = SparkPalette.Line.copy(alpha = 0.7f)
-            ),
+        Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(28.dp)
+                .height(36.dp)
+                .semantics {
+                    contentDescription = "Playback position"
+                    stateDescription = "${formatMinSec(displayedSecMs)} of ${formatMinSec(durationMs)}"
+                    progressBarRangeInfo = ProgressBarRangeInfo(
+                        current = (displayedSecMs.toFloat() / safeDuration).coerceIn(0f, 1f),
+                        range = 0f..1f
+                    )
+                    if (durationMs > 0L) {
+                        setProgress { target ->
+                            player.seekTo((target.coerceIn(0f, 1f) * durationMs).toLong())
+                            true
+                        }
+                    }
+                }
+                .pointerInput(durationMs) {
+                    if (durationMs <= 0L) return@pointerInput
+                    detectTapGestures { offset ->
+                        val frac = (offset.x / size.width.toFloat()).coerceIn(0f, 1f)
+                        val targetMs = (frac * durationMs).toLong()
+                        haptics.tick()
+                        livePosMs.floatValue = targetMs.toFloat()
+                        player.seekTo(targetMs)
+                    }
+                }
+                .pointerInput(durationMs) {
+                    if (durationMs <= 0L) return@pointerInput
+                    detectHorizontalDragGestures(
+                        onDragStart = { offset ->
+                            haptics.press()
+                            scrubbing.value = true
+                            val frac = (offset.x / size.width.toFloat()).coerceIn(0f, 1f)
+                            scrubPosition.floatValue = frac * durationMs
+                        },
+                        onHorizontalDrag = { change, _ ->
+                            change.consume()
+                            val frac = (change.position.x / size.width.toFloat()).coerceIn(0f, 1f)
+                            scrubPosition.floatValue = frac * durationMs
+                        },
+                        onDragEnd = {
+                            val target = scrubPosition.floatValue.toLong()
+                            livePosMs.floatValue = target.toFloat()
+                            haptics.tick()
+                            player.seekTo(target)
+                            scrubbing.value = false
+                        },
+                        onDragCancel = {
+                            scrubbing.value = false
+                        }
+                    )
+                }
+                .drawBehind {
+                    val g = grabProgress.value.coerceIn(0f, 1f)
+                    val trackH = (4.dp.toPx() + 2.5.dp.toPx() * g)
+                    val centerY = size.height * 0.5f
+                    val thumbR = (6.dp.toPx() + 2.5.dp.toPx() * g)
+                    val padX = 8.dp.toPx()
+                    val usableW = (size.width - padX * 2f).coerceAtLeast(1f)
+                    val currentVal = if (scrubbing.value) scrubPosition.floatValue else livePosMs.floatValue
+                    val frac = if (durationMs > 0L) (currentVal / safeDuration).coerceIn(0f, 1f) else 0f
+                    val activeX = padX + frac * usableW
+                    val corner = CornerRadius(trackH * 0.5f, trackH * 0.5f)
+                    val activeColor = if (failed) SparkPalette.Clay else SparkPalette.Amber
+
+                    drawRoundRect(
+                        color = SparkPalette.Line.copy(alpha = 0.65f),
+                        topLeft = Offset(padX, centerY - trackH * 0.5f),
+                        size = Size(usableW, trackH),
+                        cornerRadius = corner
+                    )
+                    if (frac > 0f) {
+                        drawRoundRect(
+                            color = activeColor,
+                            topLeft = Offset(padX, centerY - trackH * 0.5f),
+                            size = Size(usableW * frac, trackH),
+                            cornerRadius = corner
+                        )
+                    }
+                    if (g > 0.01f) {
+                        drawCircle(
+                            color = activeColor.copy(alpha = 0.22f * g),
+                            radius = thumbR * 1.9f,
+                            center = Offset(activeX, centerY)
+                        )
+                    }
+                    drawCircle(
+                        color = activeColor,
+                        radius = thumbR,
+                        center = Offset(activeX, centerY)
+                    )
+                }
         )
 
         Row(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 4.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
-                text = formatMinSec(currentMs),
-                color = SparkPalette.Muted,
-                style = SparkType.meta.tabular()
+                text = formatMinSec(displayedSecMs),
+                color = SparkPalette.OnPageDim,
+                style = SparkType.compactMeta.tabular()
             )
-            Text(
-                text = when {
-                    durationMs > 0 -> "${formatMinSec(remainingMs)} left"
-                    failed -> "Stream error"
-                    buffering -> "Connecting"
-                    else -> "Streaming"
-                },
-                color = if (failed) SparkPalette.Clay else SparkPalette.Muted,
-                style = SparkType.meta.tabular()
-            )
+            if (failed || buffering || durationMs <= 0L) {
+                Text(
+                    text = when {
+                        failed -> "Stream error"
+                        buffering -> "Connecting…"
+                        else -> "Streaming"
+                    },
+                    color = if (failed) SparkPalette.Clay else SparkPalette.Muted,
+                    style = SparkType.compactMeta
+                )
+            }
             Text(
                 text = if (durationMs > 0) "-${formatMinSec(remainingMs)}" else "--:--",
                 color = SparkPalette.Muted,
-                style = SparkType.meta.tabular()
+                style = SparkType.compactMeta.tabular()
             )
         }
     }
+}
+
+private const val TRANSCRIPT_INACTIVE_ALPHA = 0.26f
+private const val TRANSCRIPT_LEAD_IN_MS = 200L
+private const val TRANSCRIPT_TRAIL_OUT_MS = 240L
+private const val TRANSCRIPT_MANUAL_PAUSE_MS = 2_400L
+
+private data class TranscriptSpan(
+    val startChar: Int,
+    val endChar: Int,
+    val startMs: Long,
+    val endMs: Long,
+    val cue: SubtitleCueDto
+)
+
+private data class TranscriptDocument(
+    val text: String,
+    val spans: List<TranscriptSpan>
+)
+
+private fun buildTranscriptDocument(cues: List<SubtitleCueDto>): TranscriptDocument {
+    if (cues.isEmpty()) return TranscriptDocument("", emptyList())
+    val ordered = cues.sortedBy { it.startMs }
+    val sb = StringBuilder()
+    val spans = ArrayList<TranscriptSpan>(ordered.size)
+    val whitespace = Regex("\\s+")
+    for (cue in ordered) {
+        val cleaned = cue.text.trim().replace(whitespace, " ")
+        if (cleaned.isEmpty()) continue
+        if (sb.isNotEmpty()) sb.append(' ')
+        val startChar = sb.length
+        sb.append(cleaned)
+        val endChar = sb.length
+        val safeEnd = if (cue.endMs > cue.startMs) cue.endMs else cue.startMs + 1_500L
+        spans.add(
+            TranscriptSpan(
+                startChar = startChar,
+                endChar = endChar,
+                startMs = cue.startMs,
+                endMs = safeEnd,
+                cue = cue
+            )
+        )
+    }
+    return TranscriptDocument(sb.toString(), spans)
+}
+
+private fun smoothstep(edge0: Float, edge1: Float, x: Float): Float {
+    val t = ((x - edge0) / (edge1 - edge0).coerceAtLeast(0.0001f)).coerceIn(0f, 1f)
+    return t * t * (3f - 2f * t)
+}
+
+/** Optical smoothstep opacity factor [0..1] for how prominently [span] shines at [posMs]. */
+private fun spanHighlightAlpha(span: TranscriptSpan, posMs: Long): Float = when {
+    posMs in span.startMs..span.endMs -> 1f
+    posMs < span.startMs -> smoothstep(
+        edge0 = (span.startMs - TRANSCRIPT_LEAD_IN_MS).toFloat(),
+        edge1 = span.startMs.toFloat(),
+        x = posMs.toFloat()
+    )
+    else -> 1f - smoothstep(
+        edge0 = span.endMs.toFloat(),
+        edge1 = (span.endMs + TRANSCRIPT_TRAIL_OUT_MS).toFloat(),
+        x = posMs.toFloat()
+    )
+}
+
+private fun findSpanForCharOffset(spans: List<TranscriptSpan>, offset: Int): TranscriptSpan? {
+    var low = 0
+    var high = spans.lastIndex
+    while (low <= high) {
+        val mid = (low + high) ushr 1
+        val span = spans[mid]
+        when {
+            offset < span.startChar -> high = mid - 1
+            offset >= span.endChar -> low = mid + 1
+            else -> return span
+        }
+    }
+    return null
+}
+
+private fun findAnchorSpanIndex(spans: List<TranscriptSpan>, posMs: Long): Int {
+    if (spans.isEmpty()) return -1
+    var low = 0
+    var high = spans.lastIndex
+    var candidate = -1
+    while (low <= high) {
+        val mid = (low + high) ushr 1
+        val span = spans[mid]
+        if (span.startMs <= posMs) {
+            candidate = mid
+            low = mid + 1
+        } else {
+            high = mid - 1
+        }
+    }
+    if (candidate >= 0) return candidate
+    return 0
 }
 
 @Composable
@@ -1594,21 +1904,25 @@ private fun LiveTranscriptPaneWithPosition(
     onSeekToCue: (SubtitleCueDto) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val initialPosition = remember(player) { player.snapshot().positionMs }
+    val initialSnapshot = remember(player) { player.snapshot() }
     val positionMs by remember(player) {
         player.state.map { it.positionMs }.distinctUntilChanged()
-    }.collectAsStateWithLifecycle(initialValue = initialPosition)
-    val activeIndex by remember(cues) {
-        derivedStateOf {
-            val pos = if (scrubbing.value) scrubPosition.floatValue.toLong() else positionMs
-            val exact = cues.indexOfFirst { pos in it.startMs..it.endMs }
-            if (exact >= 0) exact else cues.indexOfLast { it.startMs <= pos }
-        }
-    }
+    }.collectAsStateWithLifecycle(initialValue = initialSnapshot.positionMs)
+    val isPlaying by remember(player) {
+        player.state.map { it.playing && !it.buffering }.distinctUntilChanged()
+    }.collectAsStateWithLifecycle(initialValue = initialSnapshot.playing && !initialSnapshot.buffering)
+    val playbackSpeed by remember(player) {
+        player.state.map { it.playbackSpeed }.distinctUntilChanged()
+    }.collectAsStateWithLifecycle(initialValue = initialSnapshot.playbackSpeed)
+
     LiveTranscriptPane(
         cues = cues,
         isLoading = isLoading,
-        activeIndex = activeIndex,
+        positionMs = positionMs,
+        isPlaying = isPlaying,
+        playbackSpeed = playbackSpeed,
+        scrubbing = scrubbing,
+        scrubPosition = scrubPosition,
         onSeekToCue = onSeekToCue,
         modifier = modifier
     )
@@ -1618,26 +1932,173 @@ private fun LiveTranscriptPaneWithPosition(
 private fun LiveTranscriptPane(
     cues: List<SubtitleCueDto>,
     isLoading: Boolean,
-    activeIndex: Int,
+    positionMs: Long,
+    isPlaying: Boolean,
+    playbackSpeed: Float,
+    scrubbing: MutableState<Boolean>,
+    scrubPosition: MutableFloatState,
     onSeekToCue: (SubtitleCueDto) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val listState = rememberLazyListState()
+    val doc = remember(cues) { buildTranscriptDocument(cues) }
+    val currentScrubbing by rememberUpdatedState(scrubbing.value)
+    val currentScrubPos by rememberUpdatedState(scrubPosition.floatValue)
+    val currentIsPlaying by rememberUpdatedState(isPlaying)
+    val currentSpeed by rememberUpdatedState(playbackSpeed.coerceIn(0.5f, 2.5f))
 
-    LaunchedEffect(activeIndex, cues.size) {
-        if (activeIndex >= 0 && cues.isNotEmpty()) {
-            listState.animateScrollToItem((activeIndex - 1).coerceAtLeast(0))
+    // Continuous real-time clock anchored to each ExoPlayer tick so text opacity & scroll
+    // advance at a rock-steady constant pace with zero 250ms stop-start surges.
+    val livePosMs = remember(doc) { mutableFloatStateOf(positionMs.toFloat()) }
+    var anchorPosMs by remember(doc) { mutableLongStateOf(positionMs) }
+    var anchorNano by remember(doc) { mutableLongStateOf(0L) }
+    LaunchedEffect(positionMs, doc) {
+        anchorPosMs = positionMs
+        anchorNano = System.nanoTime()
+        val delta = abs(positionMs.toFloat() - livePosMs.floatValue)
+        if (!currentIsPlaying || delta > 1_200f) {
+            livePosMs.floatValue = positionMs.toFloat()
         }
     }
 
+    val scrollState = rememberScrollState()
+    val subPixelOffset = remember(doc) { mutableFloatStateOf(0f) }
+    val isUserDragging by scrollState.interactionSource.collectIsDraggedAsState()
+    var wasUserDragging by remember { mutableStateOf(false) }
+    var lastManualDragEndMs by remember { mutableLongStateOf(0L) }
+    LaunchedEffect(isUserDragging) {
+        if (wasUserDragging && !isUserDragging) {
+            lastManualDragEndMs = android.os.SystemClock.uptimeMillis()
+        }
+        wasUserDragging = isUserDragging
+    }
+
+    var layoutResult by remember(doc) { mutableStateOf<TextLayoutResult?>(null) }
+    var viewportHeightPx by remember { mutableIntStateOf(0) }
+    val density = LocalDensity.current
+    val topPaddingDp = 88.dp
+    val bottomPaddingDp = 128.dp
+    val topPaddingPx = remember(density) { with(density) { topPaddingDp.toPx() } }
+
+    // Precompute vertical line midpoints per span once per layout so per-frame tracking is O(1).
+    val spanCentersY = remember(doc, layoutResult) {
+        val layout = layoutResult ?: return@remember FloatArray(0)
+        FloatArray(doc.spans.size) { i ->
+            val s = doc.spans[i]
+            val c = s.startChar.coerceIn(0, (doc.text.length - 1).coerceAtLeast(0))
+            val line = layout.getLineForOffset(c)
+            (layout.getLineTop(line) + layout.getLineBottom(line)) * 0.5f
+        }
+    }
+
+    // Constant-velocity sub-pixel upward scroll locked to cross-span continuous Y progression.
+    LaunchedEffect(doc, layoutResult, viewportHeightPx) {
+        if (doc.spans.isEmpty() || spanCentersY.isEmpty() || viewportHeightPx <= 0) return@LaunchedEffect
+        var lastFrameNs = 0L
+        var desiredScroll = scrollState.value.toFloat()
+        while (true) {
+            withFrameNanos { frameNs ->
+                val dt = if (lastFrameNs == 0L) 0.016f
+                else ((frameNs - lastFrameNs) / 1_000_000_000f).coerceIn(0.001f, 0.05f)
+                lastFrameNs = frameNs
+
+                // Advance continuous playback clock linearly between player ticks (never lags/surges).
+                if (currentIsPlaying && !currentScrubbing && anchorNano > 0L) {
+                    val elapsedMs = ((System.nanoTime() - anchorNano) / 1_000_000f).coerceIn(0f, 600f)
+                    val targetClock = anchorPosMs + elapsedMs * currentSpeed
+                    val gap = targetClock - livePosMs.floatValue
+                    livePosMs.floatValue = when {
+                        abs(gap) > 1_200f -> targetClock
+                        gap > 0f -> livePosMs.floatValue + gap * (1f - exp(-dt * 14f))
+                        else -> livePosMs.floatValue + gap * (1f - exp(-dt * 8f))
+                    }
+                } else if (currentScrubbing) {
+                    livePosMs.floatValue = currentScrubPos
+                }
+
+                if (isUserDragging) {
+                    desiredScroll = scrollState.value.toFloat()
+                    subPixelOffset.floatValue = 0f
+                    return@withFrameNanos
+                }
+                val sinceManualDrag = android.os.SystemClock.uptimeMillis() - lastManualDragEndMs
+                if (lastManualDragEndMs > 0L && sinceManualDrag < TRANSCRIPT_MANUAL_PAUSE_MS && !currentScrubbing) {
+                    desiredScroll = scrollState.value.toFloat()
+                    subPixelOffset.floatValue = 0f
+                    return@withFrameNanos
+                }
+
+                val pos = if (currentScrubbing) currentScrubPos else livePosMs.floatValue
+                val idx = findAnchorSpanIndex(doc.spans, pos.toLong())
+                if (idx >= 0) {
+                    val span = doc.spans[idx]
+                    val startY = spanCentersY[idx]
+                    // Interpolate seamlessly across span -> next span (including silent pauses)
+                    // so text drifts smoothly without stopping dead and surging on the next cue.
+                    val focusY = if (idx < doc.spans.lastIndex) {
+                        val nextSpan = doc.spans[idx + 1]
+                        val nextY = spanCentersY[idx + 1]
+                        val spanDuration = (nextSpan.startMs - span.startMs).coerceAtLeast(1L).toFloat()
+                        val t = ((pos - span.startMs) / spanDuration).coerceIn(0f, 1f)
+                        startY + (nextY - startY) * t
+                    } else {
+                        startY
+                    }
+                    val maxScroll = scrollState.maxValue.toFloat()
+                    val target = (topPaddingPx + focusY - viewportHeightPx * 0.42f).coerceIn(0f, maxScroll)
+
+                    val distance = target - desiredScroll
+                    if (currentScrubbing || abs(distance) > 220f) {
+                        // Fast smooth glide on scrub/seek jumps.
+                        val k = 1f - exp(-dt * if (currentScrubbing) 20f else 9f)
+                        desiredScroll += distance * k
+                    } else {
+                        // Constant-rate bounded velocity prevents "speed up / slow down" rubber-banding.
+                        val maxSpeedPxPerSec = (viewportHeightPx * 0.42f) * currentSpeed.coerceAtLeast(0.75f)
+                        val desiredStep = distance * (1f - exp(-dt * 4.5f))
+                        val maxStep = maxSpeedPxPerSec * dt
+                        desiredScroll += desiredStep.coerceIn(-maxStep, maxStep)
+                    }
+                    desiredScroll = desiredScroll.coerceIn(0f, maxScroll)
+
+                    val coarseInt = desiredScroll.toInt()
+                    if (coarseInt != scrollState.value) {
+                        scrollState.dispatchRawDelta((coarseInt - scrollState.value).toFloat())
+                    }
+                    // Apply fractional sub-pixel remainder on the GPU for butter-smooth 120fps drift.
+                    subPixelOffset.floatValue = -(desiredScroll - scrollState.value.toFloat())
+                }
+            }
+        }
+    }
+
+    val transcriptStyle = remember {
+        TextStyle(
+            fontFamily = SparkFont.Display,
+            fontWeight = FontWeight.Normal,
+            fontSize = 19.5.sp,
+            lineHeight = 31.sp,
+            letterSpacing = (-0.2).sp,
+            color = SparkPalette.OnPage.copy(alpha = TRANSCRIPT_INACTIVE_ALPHA)
+        )
+    }
+    val verticalFadeMask = remember {
+        Brush.verticalGradient(
+            0.00f to Color.Transparent,
+            0.18f to Color.Black,
+            0.80f to Color.Black,
+            1.00f to Color.Transparent
+        )
+    }
+    val spanPathCache = remember(layoutResult) { HashMap<Int, Path>(16) }
+
     Surface(
         shape = SparkShapes.card,
-        color = SparkPalette.Raise1.copy(alpha = 0.88f),
-        border = BorderStroke(1.dp, SparkPalette.Line),
+        color = SparkPalette.Raise1.copy(alpha = 0.72f),
+        border = BorderStroke(1.dp, SparkPalette.Line.copy(alpha = 0.55f)),
         modifier = modifier
     ) {
         when {
-            isLoading && cues.isEmpty() -> {
+            isLoading && doc.text.isEmpty() -> {
                 Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     CircularProgressIndicator(
                         color = SparkPalette.Amber,
@@ -1646,7 +2107,7 @@ private fun LiveTranscriptPane(
                     )
                 }
             }
-            cues.isEmpty() -> {
+            doc.text.isEmpty() -> {
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
@@ -1662,56 +2123,72 @@ private fun LiveTranscriptPane(
                 }
             }
             else -> {
-                LazyColumn(
-                    state = listState,
-                    modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 14.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .onSizeChanged { viewportHeightPx = it.height }
+                        .graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)
+                        .drawWithContent {
+                            drawContent()
+                            drawRect(brush = verticalFadeMask, blendMode = BlendMode.DstIn)
+                        }
                 ) {
-                    itemsIndexed(cues) { index, cue ->
-                        val isActive = index == activeIndex
-                        Row(
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .verticalScroll(scrollState)
+                            .graphicsLayer { translationY = subPixelOffset.floatValue }
+                            .padding(
+                                start = 22.dp,
+                                end = 22.dp,
+                                top = topPaddingDp,
+                                bottom = bottomPaddingDp
+                            )
+                    ) {
+                        BasicText(
+                            text = doc.text,
+                            style = transcriptStyle,
+                            onTextLayout = { layoutResult = it },
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(
-                                    if (isActive) SparkPalette.Amber.copy(alpha = 0.14f)
-                                    else Color.Transparent
-                                )
-                                .clickable { onSeekToCue(cue) }
-                                .padding(horizontal = 10.dp, vertical = 8.dp),
-                            verticalAlignment = Alignment.Top
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .padding(top = 5.dp)
-                                    .width(3.dp)
-                                    .height(if (isActive) 18.dp else 12.dp)
-                                    .clip(CircleShape)
-                                    .background(
-                                        if (isActive) SparkPalette.Amber
-                                        else SparkPalette.Line.copy(alpha = 0.6f)
-                                    )
-                            )
-                            Spacer(Modifier.width(10.dp))
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = cue.text,
-                                    color = if (isActive) SparkPalette.OnPage else SparkPalette.Muted,
-                                    style = SparkType.body.copy(
-                                        fontSize = if (isActive) 15.5.sp else 14.sp,
-                                        lineHeight = 21.sp,
-                                        fontWeight = if (isActive) FontWeight.SemiBold else FontWeight.Normal
-                                    )
-                                )
-                            }
-                            Spacer(Modifier.width(8.dp))
-                            Text(
-                                text = formatMinSec(cue.startMs),
-                                color = if (isActive) SparkPalette.Amber else SparkPalette.Muted.copy(alpha = 0.7f),
-                                style = SparkType.compactMeta.tabular()
-                            )
-                        }
+                                .pointerInput(doc, layoutResult) {
+                                    detectTapGestures { tapOffset ->
+                                        val layout = layoutResult ?: return@detectTapGestures
+                                        val charOffset = layout.getOffsetForPosition(tapOffset)
+                                        val span = findSpanForCharOffset(doc.spans, charOffset)
+                                        if (span != null) {
+                                            lastManualDragEndMs = 0L
+                                            onSeekToCue(span.cue)
+                                        }
+                                    }
+                                }
+                                .drawWithContent {
+                                    drawContent()
+                                    val layout = layoutResult ?: return@drawWithContent
+                                    val pos = if (currentScrubbing) currentScrubPos.toLong() else livePosMs.floatValue.toLong()
+                                    val anchorIdx = findAnchorSpanIndex(doc.spans, pos)
+                                    if (anchorIdx < 0) return@drawWithContent
+                                    val startIdx = (anchorIdx - 2).coerceAtLeast(0)
+                                    val endIdx = (anchorIdx + 2).coerceAtMost(doc.spans.lastIndex)
+                                    for (i in startIdx..endIdx) {
+                                        val span = doc.spans[i]
+                                        val alpha = spanHighlightAlpha(span, pos)
+                                        if (alpha <= 0.01f) continue
+                                        val safeStart = span.startChar.coerceIn(0, doc.text.length)
+                                        val safeEnd = span.endChar.coerceIn(safeStart, doc.text.length)
+                                        if (safeEnd <= safeStart) continue
+                                        val path = spanPathCache.getOrPut(i) {
+                                            layout.getPathForRange(safeStart, safeEnd)
+                                        }
+                                        clipPath(path) {
+                                            drawText(
+                                                textLayoutResult = layout,
+                                                color = SparkPalette.OnPage.copy(alpha = alpha)
+                                            )
+                                        }
+                                    }
+                                }
+                        )
                     }
                 }
             }
@@ -1790,6 +2267,11 @@ private fun SpeedDialRuler(
         return (minSpeed + steps * step).coerceIn(minSpeed, maxSpeed)
     }
 
+    val animatedSpeed = animateFloatAsState(
+        targetValue = liveSpeed,
+        animationSpec = spring(dampingRatio = 0.86f, stiffness = 560f),
+        label = "speedDialNeedle"
+    )
     Surface(
         shape = SparkShapes.slab,
         color = SparkPalette.Raise2.copy(alpha = 0.94f),
@@ -1817,29 +2299,39 @@ private fun SpeedDialRuler(
                         color = SparkPalette.Amber,
                         style = SparkType.meta.tabular().copy(fontWeight = FontWeight.Bold, fontSize = 14.sp)
                     )
-                    Spacer(Modifier.width(8.dp))
+                    Spacer(Modifier.width(4.dp))
                     Box(
                         modifier = Modifier
+                            .heightIn(min = 48.dp)
                             .clip(SparkShapes.pill)
-                            .clickable { onClose() }
-                            .padding(horizontal = 6.dp, vertical = 2.dp)
+                            .sparkPress(
+                                onClick = {
+                                    haptics.press()
+                                    onClose()
+                                },
+                                squishScale = 0.92f,
+                                shape = SparkShapes.pill,
+                                role = Role.Button
+                            )
+                            .padding(horizontal = 12.dp),
+                        contentAlignment = Alignment.Center
                     ) {
                         Text(
                             text = "Done",
                             color = SparkPalette.OnPageDim,
-                            style = SparkType.compactMeta
+                            style = SparkType.compactMeta.copy(fontWeight = FontWeight.SemiBold)
                         )
                     }
                 }
             }
 
-            Spacer(Modifier.height(8.dp))
+            Spacer(Modifier.height(4.dp))
 
-            // Tactile horizontal ruler canvas
+            // Tactile horizontal ruler canvas (smooth spring needle)
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(38.dp)
+                    .height(40.dp)
                     .clip(RoundedCornerShape(10.dp))
                     .background(SparkPalette.Raise1)
                     .pointerInput(Unit) {
@@ -1867,10 +2359,10 @@ private fun SpeedDialRuler(
                     }
             ) {
                 Canvas(modifier = Modifier.fillMaxSize()) {
-                    val totalTicks = 25 // 0.75 to 2.00 in 0.05 steps
+                    val totalTicks = 25
                     val padX = 14.dp.toPx()
                     val usableW = (size.width - padX * 2f).coerceAtLeast(1f)
-                    val activeFraction = ((liveSpeed - minSpeed) / (maxSpeed - minSpeed)).coerceIn(0f, 1f)
+                    val activeFraction = ((animatedSpeed.value - minSpeed) / (maxSpeed - minSpeed)).coerceIn(0f, 1f)
                     val activeX = padX + activeFraction * usableW
 
                     for (i in 0..totalTicks) {
@@ -1878,7 +2370,7 @@ private fun SpeedDialRuler(
                         val isMajor = i % 5 == 0
                         val tickH = if (isMajor) size.height * 0.56f else size.height * 0.30f
                         val topY = (size.height - tickH) / 2f
-                        val nearActive = abs(x - activeX) < 10.dp.toPx()
+                        val nearActive = abs(x - activeX) < 12.dp.toPx()
                         drawLine(
                             color = when {
                                 nearActive -> SparkPalette.Amber
@@ -1892,7 +2384,6 @@ private fun SpeedDialRuler(
                         )
                     }
 
-                    // Active amber needle
                     drawLine(
                         color = SparkPalette.Amber,
                         start = Offset(activeX, 4.dp.toPx()),
@@ -1903,9 +2394,9 @@ private fun SpeedDialRuler(
                 }
             }
 
-            Spacer(Modifier.height(8.dp))
+            Spacer(Modifier.height(6.dp))
 
-            // Quick preset chips
+            // Quick preset chips (48dp touch target, smooth draw-phase selection)
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween
@@ -1913,32 +2404,56 @@ private fun SpeedDialRuler(
                 listOf(0.75f, 1.0f, 1.25f, 1.5f, 2.0f).forEach { preset ->
                     val selected = abs(liveSpeed - preset) < 0.03f
                     val label = if (preset == 1.0f || preset == 2.0f) "${preset.toInt()}×" else "${preset}×"
+                    val chipProgress = animateFloatAsState(
+                        targetValue = if (selected) 1f else 0f,
+                        animationSpec = tween(durationMillis = 160),
+                        label = "speedPreset_$label"
+                    )
                     Box(
                         modifier = Modifier
-                            .clip(SparkShapes.pill)
-                            .background(
-                                if (selected) SparkPalette.Amber.copy(alpha = 0.18f)
-                                else Color.Transparent
+                            .heightIn(min = 48.dp)
+                            .sparkPress(
+                                onClick = {
+                                    haptics.tick()
+                                    liveSpeed = preset
+                                    onSpeedChange(preset)
+                                },
+                                squishScale = 0.92f,
+                                shape = SparkShapes.pill,
+                                role = Role.Button
                             )
-                            .border(
-                                1.dp,
-                                if (selected) SparkPalette.Amber.copy(alpha = 0.6f) else SparkPalette.Line.copy(alpha = 0.5f),
-                                SparkShapes.pill
-                            )
-                            .clickable {
-                                haptics.tick()
-                                liveSpeed = preset
-                                onSpeedChange(preset)
-                            }
-                            .padding(horizontal = 10.dp, vertical = 4.dp)
+                            .padding(horizontal = 2.dp),
+                        contentAlignment = Alignment.Center
                     ) {
-                        Text(
-                            text = label,
-                            color = if (selected) SparkPalette.Amber else SparkPalette.OnPageDim,
-                            style = SparkType.compactMeta.tabular().copy(
-                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
+                        Box(
+                            modifier = Modifier
+                                .clip(SparkShapes.pill)
+                                .drawBehind {
+                                    val p = chipProgress.value.coerceIn(0f, 1f)
+                                    val r = CornerRadius(size.height * 0.5f, size.height * 0.5f)
+                                    drawRoundRect(
+                                        color = SparkPalette.Amber.copy(alpha = 0.18f * p),
+                                        cornerRadius = r
+                                    )
+                                    drawRoundRect(
+                                        color = lerp(
+                                            SparkPalette.Line.copy(alpha = 0.5f),
+                                            SparkPalette.Amber.copy(alpha = 0.65f),
+                                            p
+                                        ),
+                                        cornerRadius = r,
+                                        style = Stroke(width = 1.dp.toPx())
+                                    )
+                                }
+                                .padding(horizontal = 10.dp, vertical = 6.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            BasicText(
+                                text = label,
+                                style = remember { SparkType.compactMeta.tabular().copy(fontWeight = FontWeight.SemiBold) },
+                                color = { lerp(SparkPalette.OnPageDim, SparkPalette.Amber, chipProgress.value.coerceIn(0f, 1f)) }
                             )
-                        )
+                        }
                     }
                 }
             }
@@ -1954,22 +2469,61 @@ private fun CircularSeekButton(
     modifier: Modifier = Modifier
 ) {
     val haptics = rememberSparkHaptics()
+    val scope = rememberCoroutineScope()
+    val arcRotation = remember { Animatable(0f) }
+    val pulseProgress = remember { Animatable(1f) }
+    val labelKick = remember { Animatable(0f) }
+    val direction = if (isForward) 1f else -1f
+
     Box(
         modifier = modifier
-            .size(48.dp)
+            .size(52.dp)
+            .drawBehind {
+                val p = pulseProgress.value
+                if (p < 0.99f) {
+                    drawCircle(
+                        color = SparkPalette.Amber.copy(alpha = 0.28f * (1f - p)),
+                        radius = (size.minDimension * 0.42f) + (size.minDimension * 0.20f * p)
+                    )
+                }
+            }
             .sparkPress(
                 onClick = {
                     haptics.tick()
+                    scope.launch {
+                        arcRotation.snapTo(0f)
+                        arcRotation.animateTo(
+                            targetValue = direction * 54f,
+                            animationSpec = tween(durationMillis = 85, easing = FastOutSlowInEasing)
+                        )
+                        arcRotation.animateTo(
+                            targetValue = 0f,
+                            animationSpec = spring(dampingRatio = 0.62f, stiffness = 420f)
+                        )
+                    }
+                    scope.launch {
+                        pulseProgress.snapTo(0f)
+                        pulseProgress.animateTo(1f, tween(durationMillis = 280, easing = FastOutSlowInEasing))
+                    }
+                    scope.launch {
+                        labelKick.snapTo(0f)
+                        labelKick.animateTo(direction * 4f, tween(durationMillis = 70))
+                        labelKick.animateTo(0f, spring(dampingRatio = 0.68f, stiffness = 500f))
+                    }
                     onClick()
                 },
-                squishScale = 0.90f,
+                squishScale = 0.88f,
                 shape = CircleShape,
                 role = Role.Button,
                 contentDescription = if (isForward) "Skip forward $seconds seconds" else "Skip back $seconds seconds"
             ),
         contentAlignment = Alignment.Center
     ) {
-        Canvas(modifier = Modifier.size(36.dp)) {
+        Canvas(
+            modifier = Modifier
+                .size(36.dp)
+                .graphicsLayer { rotationZ = arcRotation.value }
+        ) {
             val strokeWidth = 2.dp.toPx()
             val diameter = size.minDimension - strokeWidth
             val topLeft = Offset(strokeWidth / 2f, strokeWidth / 2f)
@@ -2019,7 +2573,10 @@ private fun CircularSeekButton(
         Text(
             text = "$seconds",
             color = SparkPalette.OnPage,
-            style = SparkType.compactMeta.tabular().copy(fontWeight = FontWeight.Bold)
+            style = SparkType.compactMeta.tabular().copy(fontWeight = FontWeight.Bold),
+            modifier = Modifier.graphicsLayer {
+                translationX = labelKick.value.dp.toPx()
+            }
         )
     }
 }
@@ -2027,26 +2584,56 @@ private fun CircularSeekButton(
 @Composable
 private fun ChapterSkipButton(
     isNext: Boolean,
+    enabled: Boolean = true,
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val haptics = rememberSparkHaptics()
+    val scope = rememberCoroutineScope()
+    val kickOffset = remember { Animatable(0f) }
+    val pulseProgress = remember { Animatable(1f) }
+    val direction = if (isNext) 1f else -1f
+    val iconColor = if (enabled) SparkPalette.OnPage else SparkPalette.Muted.copy(alpha = 0.42f)
+
     Box(
         modifier = modifier
             .size(48.dp)
+            .drawBehind {
+                val p = pulseProgress.value
+                if (p < 0.99f) {
+                    drawCircle(
+                        color = SparkPalette.Amber.copy(alpha = 0.25f * (1f - p)),
+                        radius = (size.minDimension * 0.36f) + (size.minDimension * 0.18f * p)
+                    )
+                }
+            }
             .sparkPress(
                 onClick = {
                     haptics.tick()
+                    scope.launch {
+                        kickOffset.snapTo(0f)
+                        kickOffset.animateTo(direction * 7f, tween(durationMillis = 75, easing = FastOutSlowInEasing))
+                        kickOffset.animateTo(0f, spring(dampingRatio = 0.65f, stiffness = 480f))
+                    }
+                    scope.launch {
+                        pulseProgress.snapTo(0f)
+                        pulseProgress.animateTo(1f, tween(durationMillis = 250, easing = FastOutSlowInEasing))
+                    }
                     onClick()
                 },
-                squishScale = 0.90f,
+                enabled = enabled,
+                squishScale = 0.88f,
                 shape = CircleShape,
                 role = Role.Button,
                 contentDescription = if (isNext) "Next chapter" else "Previous chapter"
             ),
         contentAlignment = Alignment.Center
     ) {
-        Canvas(modifier = Modifier.size(20.dp)) {
+        Canvas(
+            modifier = Modifier
+                .size(20.dp)
+                .graphicsLayer { translationX = kickOffset.value.dp.toPx() }
+        ) {
             val barWidth = 2.5.dp.toPx()
             if (isNext) {
                 val triangle = Path().apply {
@@ -2055,16 +2642,16 @@ private fun ChapterSkipButton(
                     lineTo(0f, size.height)
                     close()
                 }
-                drawPath(triangle, color = SparkPalette.OnPage)
+                drawPath(triangle, color = iconColor)
                 drawRoundRect(
-                    color = SparkPalette.OnPage,
+                    color = iconColor,
                     topLeft = Offset(size.width - barWidth, 0f),
                     size = Size(barWidth, size.height),
                     cornerRadius = CornerRadius(1.dp.toPx())
                 )
             } else {
                 drawRoundRect(
-                    color = SparkPalette.OnPage,
+                    color = iconColor,
                     topLeft = Offset(0f, 0f),
                     size = Size(barWidth, size.height),
                     cornerRadius = CornerRadius(1.dp.toPx())
@@ -2075,7 +2662,7 @@ private fun ChapterSkipButton(
                     lineTo(size.width, size.height)
                     close()
                 }
-                drawPath(triangle, color = SparkPalette.OnPage)
+                drawPath(triangle, color = iconColor)
             }
         }
     }
@@ -2091,9 +2678,14 @@ private fun AudibleSpeedControl(
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         modifier = modifier
-            .defaultMinSize(minWidth = 64.dp, minHeight = 48.dp)
+            .defaultMinSize(minWidth = 68.dp, minHeight = 48.dp)
             .clip(RoundedCornerShape(12.dp))
-            .clickable(onClick = onToggleDial)
+            .sparkPress(
+                onClick = onToggleDial,
+                squishScale = 0.92f,
+                shape = RoundedCornerShape(12.dp),
+                role = Role.Button
+            )
             .padding(horizontal = 12.dp, vertical = 6.dp)
     ) {
         Text(
@@ -2124,12 +2716,17 @@ private fun AudibleTimerControl(
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
             modifier = Modifier
-                .defaultMinSize(minWidth = 64.dp, minHeight = 48.dp)
+                .defaultMinSize(minWidth = 68.dp, minHeight = 48.dp)
                 .clip(RoundedCornerShape(12.dp))
-                .clickable {
-                    haptics.press()
-                    expanded = true
-                }
+                .sparkPress(
+                    onClick = {
+                        haptics.press()
+                        expanded = true
+                    },
+                    squishScale = 0.92f,
+                    shape = RoundedCornerShape(12.dp),
+                    role = Role.Button
+                )
                 .padding(horizontal = 12.dp, vertical = 6.dp)
         ) {
             TimerClockGlyph(
@@ -2180,12 +2777,17 @@ private fun AudibleAutoplayControl(
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         modifier = modifier
-            .defaultMinSize(minWidth = 64.dp, minHeight = 48.dp)
+            .defaultMinSize(minWidth = 68.dp, minHeight = 48.dp)
             .clip(RoundedCornerShape(12.dp))
-            .clickable {
-                haptics.tick()
-                onToggle()
-            }
+            .sparkPress(
+                onClick = {
+                    haptics.tick()
+                    onToggle()
+                },
+                squishScale = 0.92f,
+                shape = RoundedCornerShape(12.dp),
+                role = Role.Button
+            )
             .padding(horizontal = 12.dp, vertical = 6.dp)
     ) {
         Text(

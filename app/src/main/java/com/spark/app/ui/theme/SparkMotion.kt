@@ -29,7 +29,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathMeasure
 import androidx.compose.ui.graphics.Shape
@@ -43,6 +45,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 
@@ -78,16 +81,17 @@ fun Modifier.sparkPress(
     val interactionSource = remember { MutableInteractionSource() }
     val isPressed by interactionSource.collectIsPressedAsState()
 
-    val scale by animateFloatAsState(
+    val scaleState = animateFloatAsState(
         targetValue = if (isPressed && enabled) squishScale else 1f,
         animationSpec = SparkMotion.snappySpring,
         label = "sparkPressScale",
     )
-    val sheenAlpha by animateFloatAsState(
+    val sheenAlphaState = animateFloatAsState(
         targetValue = if (isPressed && enabled) glowAlpha else 0f,
         animationSpec = tween(durationMillis = if (isPressed) 80 else SparkMotion.FadeOutMs),
         label = "sparkPressSheen",
     )
+    val outlineCache = remember(shape) { CachedOutline(shape) }
 
     val semanticsModifier = if (contentDescription != null || stateDescription != null) {
         Modifier.semantics(mergeDescendants = true) {
@@ -100,14 +104,16 @@ fun Modifier.sparkPress(
 
     this
         .graphicsLayer {
+            val scale = scaleState.value
             scaleX = scale
             scaleY = scale
         }
         .drawWithContent {
             drawContent()
+            val sheenAlpha = sheenAlphaState.value
             if (sheenAlpha > 0.001f) {
                 drawOutline(
-                    outline = shape.createOutline(size, layoutDirection, this),
+                    outline = outlineCache.get(size, layoutDirection, this),
                     color = Color.White.copy(alpha = sheenAlpha),
                 )
             }
@@ -121,6 +127,24 @@ fun Modifier.sparkPress(
             role = role,
             onClick = onClick,
         )
+}
+
+private class CachedOutline(private val shape: Shape) {
+    private var lastSize: Size = Size.Unspecified
+    private var lastDirection: LayoutDirection? = null
+    private var cached: Outline? = null
+
+    fun get(size: Size, direction: LayoutDirection, density: androidx.compose.ui.unit.Density): Outline {
+        val current = cached
+        if (current != null && lastSize == size && lastDirection == direction) {
+            return current
+        }
+        return shape.createOutline(size, direction, density).also {
+            lastSize = size
+            lastDirection = direction
+            cached = it
+        }
+    }
 }
 
 /** Smoothly morphs a play triangle into two vertical pause bars (and back). */

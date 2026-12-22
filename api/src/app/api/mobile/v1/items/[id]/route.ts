@@ -12,14 +12,26 @@ export async function GET(
   req: Request,
   { params }: { params: Promise<{ id: string }> },
 ) {
-  const authed = await requireAuth(req);
+  let authed;
+  try {
+    authed = await requireAuth(req);
+  } catch (err) {
+    console.error("GET /items/:id auth DB error:", err);
+    return fail("INTERNAL", "Item temporarily unavailable. Please retry.");
+  }
   if (!authed) return fail("UNAUTHORIZED", "Login required.");
   const { id } = await params;
-  const item = await db.feedItem.findUnique({ where: { id }, include: { book: true } });
-  // Only published cards are readable — drafts and archived cards stay hidden.
-  if (!item || item.status !== "published") return fail("NOT_FOUND", "Item not found.");
-  const state = await db.itemState.findUnique({
-    where: { tokenHash_itemId: { tokenHash: authed.tokenHash, itemId: id } },
-  });
-  return ok(toFeedItem(item, state));
+  if (!id || id.length > 128) return fail("VALIDATION", "Invalid item id.");
+  try {
+    const item = await db.feedItem.findUnique({ where: { id }, include: { book: true } });
+    // Only published cards are readable — drafts and archived cards stay hidden.
+    if (!item || item.status !== "published") return fail("NOT_FOUND", "Item not found.");
+    const state = await db.itemState.findUnique({
+      where: { tokenHash_itemId: { tokenHash: authed.tokenHash, itemId: id } },
+    });
+    return ok(toFeedItem(item, state));
+  } catch (err) {
+    console.error("GET /items/:id DB error:", err);
+    return fail("INTERNAL", "Could not load this card right now. Please retry.");
+  }
 }

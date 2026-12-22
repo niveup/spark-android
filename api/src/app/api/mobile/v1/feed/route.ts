@@ -18,7 +18,13 @@ const FeedQuery = z.object({
 
 // Contract: GET /feed — ranked session feed, cursor pages.
 export async function GET(req: Request) {
-  const authed = await requireAuth(req);
+  let authed;
+  try {
+    authed = await requireAuth(req);
+  } catch (err) {
+    console.error("GET /feed auth DB error:", err);
+    return fail("INTERNAL", "Feed temporarily unavailable. Please retry.");
+  }
   if (!authed) return fail("UNAUTHORIZED", "Login required.");
   if (rateLimited(`feed:${authed.tokenHash}`, 30)) {
     return fail("RATE_LIMITED", "Slow down.");
@@ -28,14 +34,20 @@ export async function GET(req: Request) {
   if (!parsed.success) return fail("VALIDATION", "Bad query params.");
   const q = parsed.data;
 
-  const [items, states] = await Promise.all([
-    db.feedItem.findMany({
-      where: { status: "published" },
-      include: { book: true },
-      orderBy: { publishedAt: "asc" },
-    }),
-    db.itemState.findMany({ where: { tokenHash: authed.tokenHash } }),
-  ]);
+  let items, states;
+  try {
+    [items, states] = await Promise.all([
+      db.feedItem.findMany({
+        where: { status: "published" },
+        include: { book: true },
+        orderBy: { publishedAt: "asc" },
+      }),
+      db.itemState.findMany({ where: { tokenHash: authed.tokenHash } }),
+    ]);
+  } catch (err) {
+    console.error("GET /feed DB error:", err);
+    return fail("INTERNAL", "Could not load your feed right now. Please retry.");
+  }
   const statesById = new Map(states.map((s) => [s.itemId, s]));
 
   // excludeSeen=false is refill mode: seen cards are eligible again while

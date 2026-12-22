@@ -1,12 +1,17 @@
 import { NextResponse } from "next/server";
-import fs from "fs";
-import path from "path";
-import os from "os";
-import { Readable } from "stream";
+import fsSync from "node:fs";
+import fs from "node:fs/promises";
+import path from "node:path";
+import os from "node:os";
+import { Readable } from "node:stream";
 
 // Up to 5 minutes execution on Vercel Fluid Compute
 export const maxDuration = 300;
 
+const SAFE_FILE_ID = /^[A-Za-z0-9_-]{1,128}$/;
+// Telegram getFile paths expire after ~1 hour; refresh proactively at 45 minutes.
+const FILE_INFO_TTL_MS = 45 * 60 * 1000;
+const METADATA_TIMEOUT_MS = 10_000;
 const AUDIO_TMP_DIR = path.join(os.tmpdir(), "spark_audio");
 const LOCAL_AUDIO_DIR = path.join(process.cwd(), "public", "audio");
 const MANIFESTS_DIR = path.join(process.cwd(), "src", "lib", "audio_manifests");
@@ -14,21 +19,24 @@ const MANIFESTS_DIR = path.join(process.cwd(), "src", "lib", "audio_manifests");
 interface TelegramFileInfo {
   filePath: string;
   fileSize: number;
+  cachedAt: number;
 }
 
 const fileInfoCache = new Map<string, TelegramFileInfo>();
 const manifestCache = new Map<string, string[]>();
 let manifestsLoaded = false;
 
-function loadManifests() {
+async function loadManifests() {
   if (manifestsLoaded) return;
-  if (fs.existsSync(MANIFESTS_DIR)) {
-    try {
-      const files = fs.readdirSync(MANIFESTS_DIR);
-      for (const f of files) {
-        if (f.endsWith(".json")) {
+  try {
+    const files = await fs.readdir(MANIFESTS_DIR);
+    await Promise.all(
+      files
+        .filter((f) => f.endsWith(".json"))
+        .map(async (f) => {
           try {
-            const list = JSON.parse(fs.readFileSync(path.join(MANIFESTS_DIR, f), "utf-8"));
+            const raw = await fs.readFile(path.join(MANIFESTS_DIR, f), "utf-8");
+            const list = JSON.parse(raw);
             if (Array.isArray(list)) {
               for (const item of list) {
                 const key = item.audio_key || item.audioKey;
@@ -38,26 +46,41 @@ function loadManifests() {
                 }
               }
             }
-          } catch {}
-        }
-      }
-    } catch {}
+          } catch (err) {
+            console.warn(`Skipping invalid audio manifest ${f}:`, err);
+          }
+        })
+    );
+  } catch (err: unknown) {
+    if ((err as NodeJS.ErrnoException)?.code !== "ENOENT") {
+      console.warn("Could not read audio manifests directory:", err);
+    }
   }
   manifestsLoaded = true;
 }
 
-function findManifestEntry(fileId: string): string[] | null {
-  loadManifests();
+async function findManifestEntry(fileId: string): Promise<string[] | null> {
+  await loadManifests();
   return manifestCache.get(fileId) || null;
 }
 
-async function getTelegramFileInfo(fileId: string, token: string): Promise<TelegramFileInfo> {
+async function getTelegramFileInfo(
+  fileId: string,
+  token: string,
+  forceRefresh = false
+): Promise<TelegramFileInfo> {
   const cached = fileInfoCache.get(fileId);
-  if (cached) return cached;
+  if (!forceRefresh && cached && Date.now() - cached.cachedAt < FILE_INFO_TTL_MS) {
+    return cached;
+  }
 
   const fileRes = await fetch(
-    `https://api.telegram.org/bot${token}/getFile?file_id=${encodeURIComponent(fileId)}`
+    `https://api.telegram.org/bot${token}/getFile?file_id=${encodeURIComponent(fileId)}`,
+    { signal: AbortSignal.timeout(METADATA_TIMEOUT_MS) }
   );
+  if (!fileRes.ok) {
+    throw new Error(`Telegram metadata error (${fileRes.status}) for ID: ${fileId}`);
+  }
   const fileJson = (await fileRes.json()) as {
     ok: boolean;
     result?: { file_path?: string; file_size?: number };
@@ -70,9 +93,19 @@ async function getTelegramFileInfo(fileId: string, token: string): Promise<Teleg
   const info: TelegramFileInfo = {
     filePath: fileJson.result.file_path,
     fileSize: fileJson.result.file_size || 0,
+    cachedAt: Date.now(),
   };
   fileInfoCache.set(fileId, info);
   return info;
+}
+
+async function statIfExists(filePath: string): Promise<fsSync.Stats | null> {
+  try {
+    return await fs.stat(filePath);
+  } catch (err: unknown) {
+    if ((err as NodeJS.ErrnoException)?.code === "ENOENT") return null;
+    throw err;
+  }
 }
 
 export async function GET(
@@ -80,33 +113,37 @@ export async function GET(
   { params }: { params: Promise<{ fileId: string }> }
 ) {
   const { fileId } = await params;
-  if (!fileId) {
-    return new NextResponse("Missing file ID", { status: 400 });
+  if (!fileId || !SAFE_FILE_ID.test(fileId)) {
+    return new NextResponse("Invalid file ID", { status: 400 });
   }
 
-  // 1. Resolve cached file from local disk or serverless writable /tmp if exists
-  let cachedFilePath: string | null = null;
+  // 1. Resolve cached file from local disk or serverless writable /tmp asynchronously
   const localCandidate = path.join(LOCAL_AUDIO_DIR, `${fileId}.mp3`);
   const tmpCandidate = path.join(AUDIO_TMP_DIR, `${fileId}.mp3`);
 
-  if (fs.existsSync(localCandidate)) {
+  let cachedFilePath: string | null = null;
+  let cachedStat = await statIfExists(localCandidate).catch(() => null);
+  if (cachedStat) {
     cachedFilePath = localCandidate;
-  } else if (fs.existsSync(tmpCandidate)) {
-    cachedFilePath = tmpCandidate;
+  } else {
+    cachedStat = await statIfExists(tmpCandidate).catch(() => null);
+    if (cachedStat) cachedFilePath = tmpCandidate;
   }
 
-  if (cachedFilePath) {
+  if (cachedFilePath && cachedStat) {
     try {
-      const stat = fs.statSync(cachedFilePath);
-      const fileSize = stat.size;
+      const fileSize = cachedStat.size;
       const range = req.headers.get("range");
 
       if (range) {
-        const parts = range.replace(/bytes=/, "").split("-");
-        const start = parseInt(parts[0], 10);
-        const end = parts[1] ? parseInt(parts[1], 10) : fileSize - 1;
+        const match = range.match(/^bytes=(\d+)-(\d*)$/);
+        if (!match) {
+          return new NextResponse("Invalid range header", { status: 416 });
+        }
+        const start = parseInt(match[1], 10);
+        const end = match[2] ? parseInt(match[2], 10) : fileSize - 1;
 
-        if (start >= fileSize || end >= fileSize) {
+        if (!Number.isFinite(start) || !Number.isFinite(end) || start > end || start >= fileSize || end >= fileSize) {
           return new NextResponse("Requested range not satisfiable", {
             status: 416,
             headers: { "Content-Range": `bytes */${fileSize}` },
@@ -114,10 +151,10 @@ export async function GET(
         }
 
         const chunkSize = end - start + 1;
-        const nodeStream = fs.createReadStream(cachedFilePath, { start, end });
+        const nodeStream = fsSync.createReadStream(cachedFilePath, { start, end });
         const webStream = Readable.toWeb(nodeStream);
 
-        return new NextResponse(webStream as any, {
+        return new NextResponse(webStream as unknown as BodyInit, {
           status: 206,
           headers: {
             "Content-Range": `bytes ${start}-${end}/${fileSize}`,
@@ -127,20 +164,20 @@ export async function GET(
             "Cache-Control": "public, max-age=31536000, immutable",
           },
         });
-      } else {
-        const nodeStream = fs.createReadStream(cachedFilePath);
-        const webStream = Readable.toWeb(nodeStream);
-
-        return new NextResponse(webStream as any, {
-          status: 200,
-          headers: {
-            "Content-Length": fileSize.toString(),
-            "Content-Type": "audio/mpeg",
-            "Accept-Ranges": "bytes",
-            "Cache-Control": "public, max-age=31536000, immutable",
-          },
-        });
       }
+
+      const nodeStream = fsSync.createReadStream(cachedFilePath);
+      const webStream = Readable.toWeb(nodeStream);
+
+      return new NextResponse(webStream as unknown as BodyInit, {
+        status: 200,
+        headers: {
+          "Content-Length": fileSize.toString(),
+          "Content-Type": "audio/mpeg",
+          "Accept-Ranges": "bytes",
+          "Cache-Control": "public, max-age=31536000, immutable",
+        },
+      });
     } catch (err) {
       console.error("Error streaming local audio file:", err);
     }
@@ -152,11 +189,11 @@ export async function GET(
     return new NextResponse("Telegram bot not configured", { status: 500 });
   }
 
-  const manifestParts = findManifestEntry(fileId);
-  const targetFileIds = (manifestParts && manifestParts.length > 0) ? manifestParts : [fileId];
+  const manifestParts = await findManifestEntry(fileId);
+  const targetFileIds = manifestParts && manifestParts.length > 0 ? manifestParts : [fileId];
 
   try {
-    // Resolve metadata for all parts in parallel (instant ~100ms)
+    // Resolve metadata for all parts in parallel
     const partsInfo = await Promise.all(
       targetFileIds.map((id) => getTelegramFileInfo(id, token))
     );
@@ -171,17 +208,18 @@ export async function GET(
     let end = totalSize - 1;
 
     if (rangeHeader) {
-      const match = rangeHeader.match(/bytes=(\d+)-(\d*)/);
-      if (match) {
-        start = parseInt(match[1], 10);
-        if (match[2]) {
-          end = parseInt(match[2], 10);
-        }
+      const match = rangeHeader.match(/^bytes=(\d+)-(\d*)$/);
+      if (!match) {
+        return new NextResponse("Invalid range header", { status: 416 });
+      }
+      start = parseInt(match[1], 10);
+      if (match[2]) {
+        end = parseInt(match[2], 10);
       }
     }
 
     if (end >= totalSize) end = totalSize - 1;
-    if (start > end || start >= totalSize) {
+    if (!Number.isFinite(start) || !Number.isFinite(end) || start > end || start >= totalSize) {
       return new NextResponse(null, {
         status: 416,
         headers: { "Content-Range": `bytes */${totalSize}` },
@@ -203,22 +241,28 @@ export async function GET(
       currentOffset += p.fileSize;
     }
 
-    const targetPart = partsInfo[targetPartIndex];
+    let targetPart = partsInfo[targetPartIndex];
     const partRemaining = targetPart.fileSize - partStart;
     const requestedChunk = end - start + 1;
-    // Serve up to what is available in this part (ExoPlayer requests remaining parts seamlessly)
     const chunkLength = Math.min(requestedChunk, partRemaining);
     const partEnd = partStart + chunkLength - 1;
     const actualEnd = start + chunkLength - 1;
 
-    const tgRes = await fetch(
+    let tgRes = await fetch(
       `https://api.telegram.org/file/bot${token}/${targetPart.filePath}`,
-      {
-        headers: {
-          Range: `bytes=${partStart}-${partEnd}`,
-        },
-      }
+      { headers: { Range: `bytes=${partStart}-${partEnd}` } }
     );
+
+    // Telegram file paths expire after ~1 hour: refresh once on 403/404.
+    if (tgRes.status === 403 || tgRes.status === 404) {
+      const targetId = targetFileIds[targetPartIndex];
+      fileInfoCache.delete(targetId);
+      targetPart = await getTelegramFileInfo(targetId, token, true);
+      tgRes = await fetch(
+        `https://api.telegram.org/file/bot${token}/${targetPart.filePath}`,
+        { headers: { Range: `bytes=${partStart}-${partEnd}` } }
+      );
+    }
 
     if (!tgRes.ok && tgRes.status !== 206) {
       return new NextResponse(`Source streaming error: ${tgRes.statusText}`, {
@@ -237,8 +281,8 @@ export async function GET(
       status: 206,
       headers: responseHeaders,
     });
-  } catch (err: any) {
+  } catch (err: unknown) {
     console.error("Audio streaming error:", err);
-    return new NextResponse(err?.message || "Streaming failed", { status: 500 });
+    return new NextResponse("Audio stream temporarily unavailable", { status: 502 });
   }
 }
